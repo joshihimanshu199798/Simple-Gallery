@@ -30,11 +30,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -356,8 +359,8 @@ fun rememberDetailedExifTelemetry(photo: PhotoEntity, readDiskExif: Boolean = fa
     return telemetry
 }
 
-private val StudioGold = Color(0xFFF5B400)
-private val StudioEmerald = Color(0xFF10B981)
+private val StudioGold = Color(0xFF8B72FF) // Aurora Electric Violet viewer accent
+private val StudioEmerald = Color(0xFF3CCB96)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -702,62 +705,68 @@ fun PhotoLightboxScreen(
                         else -> Color(0xFFFAF8F5)
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (showFrameDrawer) {
-                                    Modifier
-                                        .padding(horizontal = 16.dp, vertical = 72.dp)
-                                        .background(frameBgColor, RoundedCornerShape(14.dp))
-                                        .border(2.dp, StudioGold, RoundedCornerShape(14.dp))
-                                        .padding(frameBorderPadding)
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AsyncImage(
-                            model = highResRequest,
-                            contentDescription = targetPhoto.title,
-                            contentScale = ContentScale.Fit,
-                            colorFilter = if (showSplitLoupe) null else liveColorFilter,
-                            onLoading = {
-                                if (targetPhoto.id == photo.id) {
-                                    isLoadingHighRes = true
-                                    highResLoadError = false
-                                }
-                            },
-                            onSuccess = { state ->
-                                if (targetPhoto.id == photo.id) {
-                                    isLoadingHighRes = false
-                                    highResLoadError = false
-                                    val drawable = state.result.drawable
-                                    val w = drawable.intrinsicWidth
-                                    val h = drawable.intrinsicHeight
-                                    if (w > 0 && h > 0) {
-                                        val bestW = maxOf(w, targetPhoto.width)
-                                        val bestH = maxOf(h, targetPhoto.height)
-                                        decodedResolutionLabel = "$bestW × $bestH"
-                                    }
-                                }
-                            },
-                            onError = {
-                                if (targetPhoto.id == photo.id) {
-                                    isLoadingHighRes = false
-                                    highResLoadError = true
-                                }
-                            },
+                    if (targetPhoto.isVideo) {
+                        com.example.ui.components.NativeVideoPlayerSurface(
+                            videoPath = targetPhoto.filePath,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer(
-                                    scaleX = effectiveScale,
-                                    scaleY = effectiveScale,
-                                    translationX = effectiveOffsetX,
-                                    translationY = livePanY
-                                )
-                        )
+                                .then(
+                                    if (showFrameDrawer) {
+                                        Modifier
+                                            .padding(horizontal = 16.dp, vertical = 72.dp)
+                                            .background(frameBgColor, RoundedCornerShape(14.dp))
+                                            .border(2.dp, StudioGold, RoundedCornerShape(14.dp))
+                                            .padding(frameBorderPadding)
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = highResRequest,
+                                contentDescription = targetPhoto.title,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = if (showSplitLoupe) null else liveColorFilter,
+                                onLoading = {
+                                    if (targetPhoto.id == photo.id) {
+                                        isLoadingHighRes = true
+                                        highResLoadError = false
+                                    }
+                                },
+                                onSuccess = { state ->
+                                    if (targetPhoto.id == photo.id) {
+                                        isLoadingHighRes = false
+                                        highResLoadError = false
+                                        val drawable = state.result.drawable
+                                        val w = drawable.intrinsicWidth
+                                        val h = drawable.intrinsicHeight
+                                        if (w > 0 && h > 0) {
+                                            val bestW = maxOf(w, targetPhoto.width)
+                                            val bestH = maxOf(h, targetPhoto.height)
+                                            decodedResolutionLabel = "$bestW × $bestH"
+                                        }
+                                    }
+                                },
+                                onError = {
+                                    if (targetPhoto.id == photo.id) {
+                                        isLoadingHighRes = false
+                                        highResLoadError = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer(
+                                        scaleX = effectiveScale,
+                                        scaleY = effectiveScale,
+                                        translationX = effectiveOffsetX,
+                                        translationY = livePanY
+                                    )
+                            )
 
                         if (isLoadingHighRes && targetPhoto.id == photo.id) {
                             CircularProgressIndicator(
@@ -867,9 +876,43 @@ fun PhotoLightboxScreen(
                             }
                         }
 
-                        // Split-Screen Interactive "Before & After" Loupe Overlay
+                        // Split-Screen Interactive "Before & After" Loupe Overlay (touch-captured, zero-freeze)
                         if (showSplitLoupe && liveColorFilter != null) {
-                            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Initial
+                                            )
+                                            val activeId = down.id
+                                            val w = size.width.toFloat().coerceAtLeast(1f)
+                                            val initialPos = (down.position.x / w).coerceIn(0f, 1f)
+                                            down.consume()
+                                            splitFraction = initialPos
+                                            var prev = initialPos
+
+                                            while (true) {
+                                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                                val change = event.changes.firstOrNull { it.id == activeId } ?: break
+                                                if (!change.pressed) {
+                                                    change.consume()
+                                                    break
+                                                }
+                                                change.consume()
+                                                val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                                                val next = (change.position.x / widthPx).coerceIn(0f, 1f)
+                                                if ((prev < 0.5f && next >= 0.5f) || (prev > 0.5f && next <= 0.5f)) {
+                                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                }
+                                                prev = next
+                                                splitFraction = next
+                                            }
+                                        }
+                                    }
+                            ) {
                                 val totalBoxWidth = this.maxWidth
                                 val splitWidth = totalBoxWidth * splitFraction
                                 Box(
@@ -895,31 +938,17 @@ fun PhotoLightboxScreen(
                                     )
                                 }
 
-                                // Interactive Divider Handle with Drag gestures
+                                // Visual Divider Handle
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .width(36.dp)
-                                        .offset(x = splitWidth - 18.dp)
-                                        .pointerInput(Unit) {
-                                            detectHorizontalDragGestures { change, dragAmount ->
-                                                change.consume()
-                                                val totalPx = size.width.toFloat()
-                                                if (totalPx > 0f) {
-                                                    val deltaFraction = dragAmount / 400f
-                                                    val next = (splitFraction + deltaFraction).coerceIn(0.05f, 0.95f)
-                                                    if (abs(next - 0.5f) < 0.02f && abs(splitFraction - 0.5f) >= 0.02f) {
-                                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    splitFraction = next
-                                                }
-                                            }
-                                        },
+                                        .width(44.dp)
+                                        .offset(x = splitWidth - 22.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .width(2.dp)
+                                            .width(2.5.dp)
                                             .fillMaxHeight()
                                             .background(StudioGold)
                                     )
@@ -927,14 +956,14 @@ fun PhotoLightboxScreen(
                                         shape = RoundedCornerShape(50),
                                         color = StudioGold,
                                         shadowElevation = 6.dp,
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Compare,
                                                 contentDescription = "Drag to compare Before and After",
                                                 tint = Color.Black,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
@@ -980,6 +1009,7 @@ fun PhotoLightboxScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -1299,7 +1329,7 @@ fun PhotoLightboxScreen(
                         Icon(
                             imageVector = Icons.Default.Theaters,
                             contentDescription = "Toggle multi-photo filmstrip preview",
-                            tint = if (showFilmstripScrubber) Color(0xFF14120E) else StudioGold,
+                            tint = if (showFilmstripScrubber) Color.White else StudioGold,
                             modifier = Modifier.size(22.dp)
                         )
                     }

@@ -112,25 +112,30 @@ object PhotoImageProcessor {
         }
     }
 
-    fun thumbnailMemoryCacheKey(pathOrUri: String): coil.memory.MemoryCache.Key {
-        return coil.memory.MemoryCache.Key("thumb_$pathOrUri")
+    fun thumbnailMemoryCacheKey(pathOrUri: String, sizePx: Int = 220): coil.memory.MemoryCache.Key {
+        val tier = if (sizePx <= 180) 160 else 220
+        return coil.memory.MemoryCache.Key("thumb_${tier}_$pathOrUri")
     }
 
     fun buildThumbnailRequest(
         context: Context,
         pathOrUri: String,
-        widthPx: Int = 360,
-        heightPx: Int = 360
+        widthPx: Int = 220,
+        heightPx: Int = 220
     ): coil.request.ImageRequest {
+        val maxSide = maxOf(widthPx, heightPx)
+        val tier = if (maxSide <= 180) 160 else 220
         val model = resolveCoilModel(pathOrUri)
-        val cacheKey = "thumb_$pathOrUri"
+        val cacheKey = "thumb_${tier}_$pathOrUri"
         return coil.request.ImageRequest.Builder(context)
             .data(model)
-            .size(widthPx, heightPx)
+            .size(tier, tier)
             .scale(coil.size.Scale.FILL)
             .precision(coil.size.Precision.INEXACT)
             .bitmapConfig(Bitmap.Config.RGB_565)
             .allowHardware(true)
+            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
             .memoryCacheKey(cacheKey)
             .diskCacheKey(cacheKey)
             .crossfade(false)
@@ -140,14 +145,16 @@ object PhotoImageProcessor {
     fun buildPreviewRequest(
         context: Context,
         pathOrUri: String,
-        maxDimensionPx: Int = 2048
+        maxDimensionPx: Int = 1800
     ): coil.request.ImageRequest {
         val model = resolveCoilModel(pathOrUri)
-        val thumbKey = thumbnailMemoryCacheKey(pathOrUri)
+        val thumbKey = coil.memory.MemoryCache.Key("thumb_220_$pathOrUri")
         val previewKey = "preview_${maxDimensionPx}_$pathOrUri"
         return coil.request.ImageRequest.Builder(context)
             .data(model)
             .placeholderMemoryCacheKey(thumbKey)
+            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
             .memoryCacheKey(previewKey)
             .diskCacheKey(previewKey)
             .size(maxDimensionPx, maxDimensionPx)

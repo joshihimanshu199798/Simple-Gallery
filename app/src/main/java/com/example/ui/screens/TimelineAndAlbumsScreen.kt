@@ -134,6 +134,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -306,15 +307,16 @@ fun TimelineScreen(
 
     val gridColumns = filterState.gridDensity.columns.coerceIn(1, 5)
 
-    // Smart Filter Pills below the Search Bar: All Photos, Camera, Favorites, Screenshots, Videos (+ Edited)
-    val smartCategorySpecs = remember {
+    // Aurora Category Selector: All, Camera, Videos, Favorites, Screenshots, Downloads, Edited
+    val smartCategorySpecs = remember(activeTheme.primaryAccent, activeTheme.secondaryAccent) {
         listOf(
-            SmartPhotoCategorySpec("All", "All Photos", "Complete Archive", Color(0xFFE06D53)),
-            SmartPhotoCategorySpec("Camera", "Camera", "Camera Roll", Color(0xFFE06D53)),
-            SmartPhotoCategorySpec("Favorites", "Favorites", "Hearted Prints", Color(0xFFE06D53)),
-            SmartPhotoCategorySpec("Screenshots", "Screenshots", "Screen Captures", Color(0xFFD9822B)),
-            SmartPhotoCategorySpec("Videos", "Videos", "Motion Clips", Color(0xFF4A7C59)),
-            SmartPhotoCategorySpec("Edited", "Edited", "Darkroom & Cropped", Color(0xFFE06D53))
+            SmartPhotoCategorySpec("All", "All", "Complete Archive", activeTheme.primaryAccent),
+            SmartPhotoCategorySpec("Camera", "Camera", "Camera Roll", activeTheme.primaryAccent),
+            SmartPhotoCategorySpec("Videos", "Videos", "Motion Clips", activeTheme.secondaryAccent),
+            SmartPhotoCategorySpec("Favorites", "Favorites", "Hearted Prints", activeTheme.primaryAccent),
+            SmartPhotoCategorySpec("Screenshots", "Screenshots", "Screen Captures", activeTheme.secondaryAccent),
+            SmartPhotoCategorySpec("Downloads", "Downloads", "Saved Files", activeTheme.primaryAccent),
+            SmartPhotoCategorySpec("Edited", "Edited", "Darkroom & Cropped", activeTheme.secondaryAccent)
         )
     }
 
@@ -361,6 +363,17 @@ fun TimelineScreen(
     ) {
         val timelineGridState = rememberLazyGridState()
         val timelineScope = rememberCoroutineScope()
+        val timelinePrefetchPaths = remember(photos) { photos.map { it.filePath } }
+        val timelineThumbPx = remember(gridColumns) {
+            com.example.data.optimalGridThumbSizePx(gridColumns)
+        }
+        com.example.data.PrefetchGridThumbnails(
+            gridState = timelineGridState,
+            photoPaths = timelinePrefetchPaths,
+            thumbSizePx = timelineThumbPx,
+            headerItemOffset = 2,
+            overscanCount = 20
+        )
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -384,30 +397,23 @@ fun TimelineScreen(
                 columns = GridCells.Fixed(gridColumns),
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                activeTheme.background,
-                                activeTheme.backgroundSecondary
-                            )
-                        )
-                    )
+                    .background(activeTheme.background)
                     .testTag("timeline_photo_grid"),
                 contentPadding = PaddingValues(
-                    start = if (gridColumns >= 4) 4.dp else 8.dp,
-                    end = if (gridColumns >= 4) 4.dp else 8.dp,
+                    start = if (gridColumns >= 3) 2.dp else if (gridColumns == 2) 4.dp else 10.dp,
+                    end = if (gridColumns >= 3) 2.dp else if (gridColumns == 2) 4.dp else 10.dp,
                     top = 6.dp,
-                    bottom = 112.dp
+                    bottom = 128.dp
                 ),
-                horizontalArrangement = Arrangement.spacedBy(if (gridColumns >= 4) 3.dp else if (gridColumns == 3) 4.dp else 8.dp),
-                verticalArrangement = Arrangement.spacedBy(if (gridColumns >= 4) 3.dp else if (gridColumns == 3) 4.dp else 8.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (gridColumns >= 3) 2.dp else if (gridColumns == 2) 3.dp else 6.dp),
+                verticalArrangement = Arrangement.spacedBy(if (gridColumns >= 3) 2.dp else if (gridColumns == 2) 3.dp else 6.dp)
             ) {
             // 1. Standardized Photos Header Bar + Search Input + Smart Filter Pills
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (gridColumns >= 4) 8.dp else 4.dp),
+                        .padding(horizontal = if (gridColumns >= 3) 12.dp else 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Standardized Top App Bar with Headline "Photos" & Consolidated ••• More Options Menu
@@ -558,13 +564,13 @@ fun TimelineScreen(
 
                     if (flashbackMoments.isNotEmpty() && filterState.searchQuery.isBlank() && filterState.selectedTag == "All") {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = activeTheme.surface,
-                            shadowElevation = 2.dp,
+                            shadowElevation = 0.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, activeTheme.primaryAccent.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                                .padding(vertical = 4.dp)
+                                .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(18.dp))
+                                .padding(vertical = 2.dp)
                                 .testTag("timeline_memories_carousel")
                         ) {
                             Column(
@@ -2222,11 +2228,10 @@ private fun VisualPhotoCategoriesStrip(
     activeTheme: CompleteUiThemeSpec,
     onSelectCategory: (String) -> Unit
 ) {
-    // Warm Editorial Terracotta & Cream category chip palette
-    val unselectedBg = activeTheme.surfaceVariant
-    val unselectedBorder = activeTheme.borderStroke
-    val unselectedText = activeTheme.textPrimary
-    val unselectedCountBg = activeTheme.backgroundSecondary
+    val unselectedBg = activeTheme.surfaceVariant.copy(alpha = if (activeTheme.isLight) 0.72f else 0.85f)
+    val unselectedBorder = activeTheme.borderStroke.copy(alpha = 0.8f)
+    val unselectedText = activeTheme.textSecondary
+    val unselectedCountBg = activeTheme.background
     val unselectedCountText = activeTheme.textSecondary
     val selectedAccent = activeTheme.primaryAccent
 
@@ -2263,7 +2268,7 @@ private fun VisualPhotoCategoriesStrip(
                 label = "category_chip_border"
             )
             val chipTextColor by animateColorAsState(
-                targetValue = if (isSelected) Color.White else unselectedText,
+                targetValue = if (isSelected) activeTheme.onPrimaryAccent else unselectedText,
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 label = "category_chip_text"
             )
@@ -2272,9 +2277,9 @@ private fun VisualPhotoCategoriesStrip(
                 shape = RoundedCornerShape(50),
                 color = chipBg,
                 modifier = Modifier
-                    .height(38.dp)
+                    .height(36.dp)
                     .border(
-                        width = 1.dp,
+                        width = if (isSelected) 0.dp else 0.8.dp,
                         color = chipBorder,
                         shape = RoundedCornerShape(50)
                     )
@@ -2285,30 +2290,33 @@ private fun VisualPhotoCategoriesStrip(
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = spec.label,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.sp
                         ),
                         color = chipTextColor,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (isSelected) Color.White.copy(alpha = 0.22f) else unselectedCountBg
-                    ) {
-                        Text(
-                            text = "$matchingCount",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            ),
-                            color = if (isSelected) Color.White else unselectedCountText,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
-                        )
+                    if (matchingCount > 0 || spec.id.equals("All", ignoreCase = true)) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isSelected) activeTheme.onPrimaryAccent.copy(alpha = 0.22f) else unselectedCountBg
+                        ) {
+                            Text(
+                                text = "$matchingCount",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.sp
+                                ),
+                                color = if (isSelected) activeTheme.onPrimaryAccent else unselectedCountText,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2780,14 +2788,13 @@ private fun ThemeAdaptiveShowcaseCard(
     onRequestDeleteFromStorage: () -> Unit = {}
 ) {
     val cornerRadius = when {
-        isSelected -> 16.dp
-        gridColumns >= 5 -> 6.dp
-        gridColumns == 4 -> 8.dp
-        isCompactGrid -> 10.dp
-        else -> 14.dp
+        isSelected -> 12.dp
+        gridColumns >= 3 -> 6.dp
+        gridColumns == 2 -> 8.dp
+        else -> 12.dp
     }
     val cardScale = if (isSelected) 0.94f else 1f
-    val borderWidth = if (isSelected) 2.5.dp else 0.dp
+    val borderWidth = if (isSelected) 2.dp else 0.dp
     val borderColor = if (isSelected) activeTheme.primaryAccent else Color.Transparent
     val cardAspectRatio = when {
         isSquareGrid -> 1f
@@ -2798,17 +2805,13 @@ private fun ThemeAdaptiveShowcaseCard(
                 1.56f
             }
         }
-        gridColumns <= 2 -> 0.85f
-        else -> 0.82f
+        gridColumns <= 2 -> 0.88f
+        else -> 0.86f
     }
 
     val context = LocalContext.current
     val thumbSizePx = remember(gridColumns) {
-        when {
-            gridColumns >= 5 -> 220
-            gridColumns == 4 -> 260
-            else -> 360
-        }
+        com.example.data.optimalGridThumbSizePx(gridColumns)
     }
     val thumbnailRequest = remember(photo.id, photo.filePath, photo.sizeBytes, thumbSizePx) {
         PhotoImageProcessor.buildThumbnailRequest(context, photo.filePath, thumbSizePx, thumbSizePx)
@@ -2819,8 +2822,8 @@ private fun ThemeAdaptiveShowcaseCard(
 
     Card(
         shape = RoundedCornerShape(cornerRadius),
-        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isCompactGrid) 0.dp else 2.dp),
+        colors = CardDefaults.cardColors(containerColor = activeTheme.surfaceVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .scale(cardScale)
@@ -3007,9 +3010,18 @@ private fun ThemeAdaptiveShowcaseCard(
     }
 }
 
+private data class FeaturedCollectionTile(
+    val id: String,
+    val title: String,
+    val count: Int,
+    val coverPath: String?,
+    val onClick: () -> Unit
+)
+
 @Composable
 fun AlbumsGridScreen(
     albums: List<AlbumSummary>,
+    smartAlbums: List<AlbumSummary> = emptyList(),
     allPhotos: List<PhotoEntity> = emptyList(),
     personClusters: List<PersonClusterEntity> = emptyList(),
     albumSortOption: AlbumSortOption = AlbumSortOption.DATE_DESC,
@@ -3018,7 +3030,9 @@ fun AlbumsGridScreen(
     onCreateAlbumClick: () -> Unit,
     onOpenPeopleDirectory: () -> Unit = {},
     onOpenGrowthTimeline: (PersonClusterEntity) -> Unit = {},
-    onOpenPersonDetail: (PersonClusterEntity) -> Unit = {}
+    onOpenPersonDetail: (PersonClusterEntity) -> Unit = {},
+    onRenameAlbum: (String, String) -> Unit = { _, _ -> },
+    onDeleteAlbumPreservingPhotos: (String) -> Unit = {}
 ) {
     val activeTheme = LocalCompleteUiTheme.current
     val context = LocalContext.current
@@ -3028,9 +3042,15 @@ fun AlbumsGridScreen(
     var pinnedAlbums by remember {
         mutableStateOf(com.example.ui.studio.StudioPreferenceStore.loadPinnedAlbums(context))
     }
-    var isListView by remember {
-        mutableStateOf(albumPrefs.getBoolean("albums_grid_list_view", false))
+    // 0 = 2-column (Aurora default), 1 = 3-column compact, 2 = wide list cards
+    var viewMode by remember {
+        val legacyList = albumPrefs.getBoolean("albums_grid_list_view", false)
+        mutableStateOf(albumPrefs.getInt("albums_view_mode_v2", if (legacyList) 2 else 0))
     }
+    var albumPendingRename by remember { mutableStateOf<String?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var albumPendingDelete by remember { mutableStateOf<String?>(null) }
+
     val orderedAlbums = remember(albums, pinnedAlbums) {
         albums.sortedWith(
             compareByDescending<AlbumSummary> { album ->
@@ -3051,35 +3071,149 @@ fun AlbumsGridScreen(
         map
     }
 
+    // Real-data Featured Collections strip (zero hardcoded counts)
+    val featuredCollections = remember(allPhotos, personClusters, smartAlbums, albums) {
+        val list = mutableListOf<FeaturedCollectionTile>()
+        val cameraPhotos = allPhotos.filter { it.matchesCategory("Camera") }
+        if (cameraPhotos.isNotEmpty()) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "camera_roll",
+                    title = "Camera Roll",
+                    count = cameraPhotos.size,
+                    coverPath = cameraPhotos.firstOrNull()?.filePath,
+                    onClick = { onAlbumClick("Camera") }
+                )
+            )
+        }
+        val favPhotos = allPhotos.filter { it.isFavorite }
+        if (favPhotos.isNotEmpty()) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "favorites",
+                    title = "Favorites",
+                    count = favPhotos.size,
+                    coverPath = favPhotos.firstOrNull()?.filePath,
+                    onClick = { onAlbumClick("Favorites") }
+                )
+            )
+        }
+        if (personClusters.isNotEmpty()) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "people_pets",
+                    title = "People & Pets",
+                    count = personClusters.size,
+                    coverPath = personClusters.firstOrNull()?.avatarPhotoPath?.ifBlank { null },
+                    onClick = onOpenPeopleDirectory
+                )
+            )
+        }
+        val travelAlbum = albums.firstOrNull { it.name.contains("travel", ignoreCase = true) || it.name.contains("trip", ignoreCase = true) }
+        if (travelAlbum != null && travelAlbum.photoCount > 0) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "travel",
+                    title = travelAlbum.name,
+                    count = travelAlbum.photoCount,
+                    coverPath = travelAlbum.coverFilePath,
+                    onClick = { onAlbumClick(travelAlbum.name) }
+                )
+            )
+        }
+        val familyAlbum = albums.firstOrNull { it.name.contains("family", ignoreCase = true) }
+        if (familyAlbum != null && familyAlbum.photoCount > 0) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "family",
+                    title = familyAlbum.name,
+                    count = familyAlbum.photoCount,
+                    coverPath = familyAlbum.coverFilePath,
+                    onClick = { onAlbumClick(familyAlbum.name) }
+                )
+            )
+        }
+        val screenshots = allPhotos.filter { it.matchesCategory("Screenshots") }
+        if (screenshots.isNotEmpty()) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "screenshots",
+                    title = "Screenshots",
+                    count = screenshots.size,
+                    coverPath = screenshots.firstOrNull()?.filePath,
+                    onClick = { onAlbumClick("Screenshots") }
+                )
+            )
+        }
+        val videos = allPhotos.filter { it.isVideo }
+        if (videos.isNotEmpty()) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "videos",
+                    title = "Videos",
+                    count = videos.size,
+                    coverPath = videos.firstOrNull()?.filePath,
+                    onClick = { onAlbumClick("Videos") }
+                )
+            )
+        }
+        val recentCutoff = System.currentTimeMillis() - (7L * 24L * 60L * 60L * 1000L)
+        val recentPhotos = allPhotos.filter { it.dateTaken >= recentCutoff }
+        if (recentPhotos.isNotEmpty()) {
+            list.add(
+                FeaturedCollectionTile(
+                    id = "recently_added",
+                    title = "Recently Added",
+                    count = recentPhotos.size,
+                    coverPath = recentPhotos.firstOrNull()?.filePath,
+                    onClick = { onAlbumClick("Recently Added") }
+                )
+            )
+        }
+        list
+    }
+
+    val columnCount = when (viewMode) {
+        1 -> 3
+        2 -> 1
+        else -> 2
+    }
+
     LazyVerticalGrid(
-        columns = GridCells.Fixed(if (isListView) 1 else 2),
+        columns = GridCells.Fixed(columnCount),
         modifier = Modifier
             .fillMaxSize()
             .background(activeTheme.background)
             .testTag("albums_grid"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 128.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (viewMode == 1) 8.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (viewMode == 1) 10.dp else 12.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 4.dp),
+                        .padding(bottom = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Albums",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.ExtraBold
-                        ),
-                        color = activeTheme.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Albums",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = activeTheme.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (albums.size == 1) "1 collection" else "${albums.size} collections",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = activeTheme.textSecondary
+                        )
+                    }
                     Button(
                         onClick = onCreateAlbumClick,
                         shape = RoundedCornerShape(50),
@@ -3087,109 +3221,193 @@ fun AlbumsGridScreen(
                             containerColor = activeTheme.primaryAccent,
                             contentColor = activeTheme.onPrimaryAccent
                         ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier.testTag("create_album_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.CreateNewFolder,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("New Album")
+                        Text("New", fontWeight = FontWeight.SemiBold)
                     }
                 }
 
-                // Interactive Albums Sort Bar
+                // Controls Bar: View Mode (2-col / 3-col / List) + Sort
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp),
+                        .padding(top = 10.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (albums.size == 1) "1 Album" else "${albums.size} Albums",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = activeTheme.textSecondary
-                    )
+                    val viewModeLabel = when (viewMode) {
+                        1 -> "3-col"
+                        2 -> "List"
+                        else -> "2-col"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = activeTheme.surfaceVariant.copy(alpha = 0.78f),
+                        border = androidx.compose.foundation.BorderStroke(0.8.dp, activeTheme.borderStroke),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                val next = (viewMode + 1) % 3
+                                viewMode = next
+                                albumPrefs.edit()
+                                    .putInt("albums_view_mode_v2", next)
+                                    .putBoolean("albums_grid_list_view", next == 2)
+                                    .apply()
+                            }
+                            .testTag("albums_view_mode_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GridView,
+                                contentDescription = "Switch album layout",
+                                tint = activeTheme.primaryAccent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = viewModeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = activeTheme.textPrimary
+                            )
+                        }
+                    }
 
                     var showAlbumSortMenu by remember { mutableStateOf(false) }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // 2-Col Grid vs 1-Col Compact List View Toggle
+                    Box {
                         Surface(
-                            shape = CircleShape,
-                            color = activeTheme.surfaceVariant.copy(alpha = 0.85f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, activeTheme.borderStroke),
+                            shape = RoundedCornerShape(50),
+                            color = if (showAlbumSortMenu) activeTheme.primaryAccent else activeTheme.surfaceVariant.copy(alpha = 0.78f),
+                            border = androidx.compose.foundation.BorderStroke(0.8.dp, activeTheme.borderStroke),
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    val next = !isListView
-                                    isListView = next
-                                    albumPrefs.edit().putBoolean("albums_grid_list_view", next).commit()
-                                }
-                                .testTag("albums_view_mode_toggle")
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { showAlbumSortMenu = true }
+                                .testTag("albums_sort_button")
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Icon(
-                                    imageVector = if (isListView) Icons.Default.GridView else Icons.AutoMirrored.Filled.Sort,
-                                    contentDescription = if (isListView) "Switch to 2-column grid" else "Switch to wide cards",
-                                    tint = activeTheme.primaryAccent,
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "Sort albums",
+                                    tint = if (showAlbumSortMenu) activeTheme.onPrimaryAccent else activeTheme.primaryAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = albumSortOption.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (showAlbumSortMenu) activeTheme.onPrimaryAccent else activeTheme.textPrimary
                                 )
                             }
                         }
 
-                        Box {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (showAlbumSortMenu) activeTheme.primaryAccent else activeTheme.surfaceVariant.copy(alpha = 0.85f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, activeTheme.borderStroke),
-                                modifier = Modifier
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { showAlbumSortMenu = true }
-                                    .testTag("albums_sort_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        AlbumSortDropdownMenu(
+                            expanded = showAlbumSortMenu,
+                            onDismiss = { showAlbumSortMenu = false },
+                            currentSort = albumSortOption,
+                            onSelectSort = {
+                                onSelectAlbumSort(it)
+                                showAlbumSortMenu = false
+                            },
+                            activeTheme = activeTheme
+                        )
+                    }
+                }
+
+                // Featured Collections Horizontal Image-Led Strip
+                if (featuredCollections.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Featured Collections",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = activeTheme.textPrimary
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.testTag("featured_collections_row")
+                        ) {
+                            items(featuredCollections, key = { "feat_${it.id}" }) { featured ->
+                                val featThumb = remember(featured.coverPath) {
+                                    featured.coverPath?.let { path ->
+                                        PhotoImageProcessor.buildThumbnailRequest(context, path, 260, 260)
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = activeTheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .width(136.dp)
+                                        .height(104.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .clickable(onClick = featured.onClick)
+                                        .testTag("featured_collection_${featured.id}")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = "Sort albums",
-                                        tint = if (showAlbumSortMenu) activeTheme.onPrimaryAccent else activeTheme.primaryAccent,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Text(
-                                        text = albumSortOption.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (showAlbumSortMenu) activeTheme.onPrimaryAccent else activeTheme.textPrimary
-                                    )
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        if (featThumb != null) {
+                                            AsyncImage(
+                                                model = featThumb,
+                                                contentDescription = featured.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(
+                                                            Color.Transparent,
+                                                            Color(0xFF0E0C16).copy(alpha = 0.82f)
+                                                        )
+                                                    )
+                                                )
+                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
+                                            Text(
+                                                text = featured.title,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${featured.count}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.78f)
+                                            )
+                                        }
+                                    }
                                 }
                             }
-
-                            AlbumSortDropdownMenu(
-                                expanded = showAlbumSortMenu,
-                                onDismiss = { showAlbumSortMenu = false },
-                                currentSort = albumSortOption,
-                                onSelectSort = {
-                                    onSelectAlbumSort(it)
-                                    showAlbumSortMenu = false
-                                },
-                                activeTheme = activeTheme
-                            )
                         }
                     }
                 }
 
-                // Featured Smart Cards (People & Pets + Growth Timelines)
+                // People & Pets + Growth Timelines Quick Access Strip
                 val growthPeople = remember(personClusters) {
                     personClusters.filter { it.hasGrowthTimeline }
                 }
@@ -3197,76 +3415,72 @@ fun AlbumsGridScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 6.dp),
+                        .padding(top = 6.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // People & Pets Smart Card
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = activeTheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, activeTheme.borderStroke),
                         modifier = Modifier
                             .weight(1f)
-                            .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(20.dp))
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable { onOpenPeopleDirectory() }
                             .testTag("albums_smart_card_people")
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy((-10).dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val avatars = personClusters.take(3)
-                                if (avatars.isNotEmpty()) {
+                            val avatars = personClusters.take(2)
+                            if (avatars.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
                                     avatars.forEach { person ->
                                         AsyncImage(
                                             model = remember(person.avatarPhotoPath) {
-                                                PhotoImageProcessor.buildThumbnailRequest(context, person.avatarPhotoPath, 128, 128)
+                                                PhotoImageProcessor.buildThumbnailRequest(context, person.avatarPhotoPath, 112, 112)
                                             },
                                             contentDescription = person.displayTitle,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
-                                                .size(38.dp)
+                                                .size(34.dp)
                                                 .clip(CircleShape)
-                                                .border(2.dp, activeTheme.surface, CircleShape)
+                                                .border(1.5.dp, activeTheme.surface, CircleShape)
                                                 .background(activeTheme.surfaceVariant)
                                         )
                                     }
-                                } else {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = activeTheme.primaryAccent.copy(alpha = 0.14f),
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Search,
-                                                contentDescription = null,
-                                                tint = activeTheme.primaryAccent,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                }
+                            } else {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = activeTheme.primaryAccent.copy(alpha = 0.14f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = null,
+                                            tint = activeTheme.primaryAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "People & Pets",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = activeTheme.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (personClusters.isEmpty()) "Tap Demo Photos to preview" else "${personClusters.size} face clusters",
+                                    text = if (personClusters.isEmpty()) "Organize faces" else "${personClusters.size} recognized",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = activeTheme.primaryAccent,
+                                    color = activeTheme.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -3274,94 +3488,70 @@ fun AlbumsGridScreen(
                         }
                     }
 
-                    // Growth Timelines Smart Card
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = activeTheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, activeTheme.borderStroke),
                         modifier = Modifier
                             .weight(1f)
-                            .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(20.dp))
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable {
                                 if (featuredChild != null) {
                                     onOpenGrowthTimeline(featuredChild)
                                 } else {
                                     val fallback = personClusters.firstOrNull()
-                                    if (fallback != null) {
-                                        onOpenPersonDetail(fallback)
-                                    } else {
-                                        onOpenPeopleDirectory()
-                                    }
+                                    if (fallback != null) onOpenPersonDetail(fallback) else onOpenPeopleDirectory()
                                 }
                             }
                             .testTag("albums_smart_card_growth")
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (featuredChild != null && featuredChild.avatarPhotoPath.isNotEmpty()) {
-                                    AsyncImage(
-                                        model = remember(featuredChild.avatarPhotoPath) {
-                                            PhotoImageProcessor.buildThumbnailRequest(context, featuredChild.avatarPhotoPath, 128, 128)
-                                        },
-                                        contentDescription = featuredChild.displayTitle,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .border(2.dp, activeTheme.primaryAccent, CircleShape)
-                                    )
-                                } else {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = activeTheme.secondaryAccent.copy(alpha = 0.16f),
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = activeTheme.secondaryAccent,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                            if (featuredChild != null && featuredChild.avatarPhotoPath.isNotEmpty()) {
+                                AsyncImage(
+                                    model = remember(featuredChild.avatarPhotoPath) {
+                                        PhotoImageProcessor.buildThumbnailRequest(context, featuredChild.avatarPhotoPath, 112, 112)
+                                    },
+                                    contentDescription = featuredChild.displayTitle,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, activeTheme.primaryAccent, CircleShape)
+                                )
+                            } else {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = activeTheme.secondaryAccent.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = activeTheme.secondaryAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = activeTheme.primaryAccent.copy(alpha = 0.14f)
-                                ) {
-                                    Text(
-                                        text = if (featuredChild != null) "${growthPeople.size} Active" else "Storybook",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 10.sp
-                                        ),
-                                        color = activeTheme.primaryAccent,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Growth Timelines",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    text = "Growth Reels",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = activeTheme.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (featuredChild != null) "${featuredChild.displayTitle} • Milestones" else "Age chapters & reels",
+                                    text = if (featuredChild != null) featuredChild.displayTitle else "Age milestones",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = activeTheme.secondaryAccent,
+                                    color = activeTheme.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -3370,6 +3560,93 @@ fun AlbumsGridScreen(
                     }
                 }
             }
+        }
+
+        if (smartAlbums.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Smart Albums",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = activeTheme.textPrimary
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.testTag("smart_albums_row")
+                    ) {
+                        items(smartAlbums, key = { "smart_${it.name}" }) { smart ->
+                            val smartThumb = remember(smart.coverFilePath) {
+                                smart.coverFilePath?.let { path ->
+                                    PhotoImageProcessor.buildThumbnailRequest(context, path, 220, 220)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = activeTheme.surfaceVariant,
+                                border = androidx.compose.foundation.BorderStroke(0.8.dp, activeTheme.borderStroke),
+                                modifier = Modifier
+                                    .width(122.dp)
+                                    .height(82.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onAlbumClick(smart.name) }
+                                    .testTag("smart_album_${smart.name.lowercase().replace(" ", "_")}")
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (smartThumb != null) {
+                                        AsyncImage(
+                                            model = smartThumb,
+                                            contentDescription = smart.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color.Transparent, Color(0xFF0E0C16).copy(alpha = 0.84f))
+                                                )
+                                            )
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = smart.name,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${smart.photoCount} item${if (smart.photoCount == 1) "" else "s"}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = Color.White.copy(alpha = 0.78f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                text = "Your Albums",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = activeTheme.textPrimary,
+                modifier = Modifier.padding(top = 6.dp)
+            )
         }
 
         items(orderedAlbums, key = { it.name }) { album ->
@@ -3391,14 +3668,107 @@ fun AlbumsGridScreen(
                 album = album,
                 previewPaths = albumPreviewPaths,
                 isPinned = isPinned,
-                isListView = isListView,
+                isCompact3Col = viewMode == 1,
+                isListView = viewMode == 2,
                 activeTheme = activeTheme,
                 onTogglePin = {
                     pinnedAlbums = com.example.ui.studio.StudioPreferenceStore.togglePinnedAlbum(context, album.name)
                 },
+                onRenameRequest = {
+                    renameInput = album.name
+                    albumPendingRename = album.name
+                },
+                onDeleteRequest = {
+                    albumPendingDelete = album.name
+                },
                 onClick = { onAlbumClick(album.name) }
             )
         }
+    }
+
+    if (albumPendingRename != null) {
+        val originalName = albumPendingRename!!
+        AlertDialog(
+            onDismissRequest = { albumPendingRename = null },
+            containerColor = activeTheme.surface,
+            title = {
+                Text("Rename Album", color = activeTheme.textPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("Album name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = activeTheme.primaryAccent,
+                        unfocusedBorderColor = activeTheme.borderStroke,
+                        focusedTextColor = activeTheme.textPrimary,
+                        unfocusedTextColor = activeTheme.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = renameInput.trim()
+                        if (cleaned.isNotEmpty() && cleaned != originalName) {
+                            onRenameAlbum(originalName, cleaned)
+                        }
+                        albumPendingRename = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = activeTheme.primaryAccent,
+                        contentColor = activeTheme.onPrimaryAccent
+                    )
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { albumPendingRename = null }) {
+                    Text("Cancel", color = activeTheme.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (albumPendingDelete != null) {
+        val targetName = albumPendingDelete!!
+        AlertDialog(
+            onDismissRequest = { albumPendingDelete = null },
+            containerColor = activeTheme.surface,
+            title = {
+                Text("Remove Album?", color = activeTheme.textPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    "\"$targetName\" will be removed from your custom albums. Your photos will remain safely in your library.",
+                    color = activeTheme.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteAlbumPreservingPhotos(targetName)
+                        albumPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { albumPendingDelete = null }) {
+                    Text("Cancel", color = activeTheme.textSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -3407,256 +3777,278 @@ private fun AlbumCard(
     album: AlbumSummary,
     previewPaths: List<String>,
     isPinned: Boolean = false,
+    isCompact3Col: Boolean = false,
     isListView: Boolean = false,
     activeTheme: CompleteUiThemeSpec,
     onTogglePin: () -> Unit = {},
+    onRenameRequest: () -> Unit = {},
+    onDeleteRequest: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val cornerRadius = activeTheme.layoutStyle.cardCornerDp.dp
-    val itemCountLabel = if (album.photoCount == 1) "1 Photo" else "${album.photoCount} Photos"
+    val cornerRadius = if (isCompact3Col) 14.dp else 18.dp
+    val itemCountLabel = if (album.photoCount == 1) "1 photo" else "${album.photoCount} photos"
+    var menuExpanded by remember { mutableStateOf(false) }
 
-    Card(
-        shape = RoundedCornerShape(cornerRadius),
-        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(cornerRadius))
-            .clip(RoundedCornerShape(cornerRadius))
-            .clickable(onClick = onClick)
-            .testTag("album_card_${album.name}")
-    ) {
-        Column {
-            Box(
+    if (isListView) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = activeTheme.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, activeTheme.borderStroke),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(onClick = onClick)
+                .testTag("album_card_${album.name}")
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(if (isListView) 2.2f else 1.18f)
-                    .padding(8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(activeTheme.surfaceVariant)
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                when {
-                    previewPaths.size >= 2 -> {
-                        // Rounded 2x2 photo collage grid preview
-                        val collageSlots = remember(previewPaths) {
-                            List(4) { idx -> previewPaths.getOrNull(idx) ?: previewPaths[idx % previewPaths.size] }
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(3.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                AsyncImage(
-                                    model = remember(collageSlots[0]) {
-                                        PhotoImageProcessor.buildThumbnailRequest(context, collageSlots[0], 240, 240)
-                                    },
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                                AsyncImage(
-                                    model = remember(collageSlots[1]) {
-                                        PhotoImageProcessor.buildThumbnailRequest(context, collageSlots[1], 240, 240)
-                                    },
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                AsyncImage(
-                                    model = remember(collageSlots[2]) {
-                                        PhotoImageProcessor.buildThumbnailRequest(context, collageSlots[2], 240, 240)
-                                    },
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                                AsyncImage(
-                                    model = remember(collageSlots[3]) {
-                                        PhotoImageProcessor.buildThumbnailRequest(context, collageSlots[3], 240, 240)
-                                    },
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                            }
-                        }
-                    }
-
-                    previewPaths.size == 1 -> {
-                        // Latest photo thumbnail
-                        val singleCoverPath = previewPaths.first()
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(activeTheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val cover = previewPaths.firstOrNull()
+                    if (cover != null) {
                         AsyncImage(
-                            model = remember(singleCoverPath) {
-                                PhotoImageProcessor.buildThumbnailRequest(context, singleCoverPath, 360, 360)
+                            model = remember(cover) {
+                                PhotoImageProcessor.buildThumbnailRequest(context, cover, 220, 220)
                             },
                             contentDescription = album.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                    }
-
-                    else -> {
-                        // Single clean centered category icon (zero 2x2 clutter for empty albums)
-                        val lowerName = album.name.lowercase()
-                        val iconTint = activeTheme.primaryAccent
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = activeTheme.primaryAccent.copy(alpha = 0.12f),
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    when {
-                                        lowerName.contains("landscape") || lowerName.contains("nature") -> {
-                                            Canvas(modifier = Modifier.size(32.dp)) {
-                                                val mountainPath = Path().apply {
-                                                    moveTo(size.width * 0.08f, size.height * 0.82f)
-                                                    lineTo(size.width * 0.42f, size.height * 0.24f)
-                                                    lineTo(size.width * 0.62f, size.height * 0.54f)
-                                                    lineTo(size.width * 0.76f, size.height * 0.36f)
-                                                    lineTo(size.width * 0.94f, size.height * 0.82f)
-                                                    close()
-                                                }
-                                                drawPath(mountainPath, color = iconTint, style = Stroke(width = 5f))
-                                            }
-                                        }
-                                        lowerName.contains("travel") -> {
-                                            Canvas(modifier = Modifier.size(32.dp)) {
-                                                val cx = size.width / 2f
-                                                val cy = size.height * 0.38f
-                                                drawCircle(color = iconTint, radius = size.width * 0.22f, center = Offset(cx, cy), style = Stroke(width = 5f))
-                                                drawCircle(color = iconTint, radius = size.width * 0.08f, center = Offset(cx, cy))
-                                                val pinTail = Path().apply {
-                                                    moveTo(cx - size.width * 0.18f, cy + size.height * 0.12f)
-                                                    lineTo(cx, size.height * 0.88f)
-                                                    lineTo(cx + size.width * 0.18f, cy + size.height * 0.12f)
-                                                }
-                                                drawPath(pinTail, color = iconTint, style = Stroke(width = 5f))
-                                            }
-                                        }
-                                        lowerName.contains("keepsake") || lowerName.contains("family") -> {
-                                            Icon(
-                                                imageVector = Icons.Default.Favorite,
-                                                contentDescription = null,
-                                                tint = iconTint,
-                                                modifier = Modifier.size(30.dp)
-                                            )
-                                        }
-                                        lowerName.contains("camera") -> {
-                                            Icon(
-                                                imageVector = Icons.Default.PhotoCamera,
-                                                contentDescription = null,
-                                                tint = iconTint,
-                                                modifier = Modifier.size(30.dp)
-                                            )
-                                        }
-                                        else -> {
-                                            Icon(
-                                                imageVector = Icons.Default.PhotoLibrary,
-                                                contentDescription = null,
-                                                tint = iconTint,
-                                                modifier = Modifier.size(30.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = null,
+                            tint = activeTheme.textSecondary.copy(alpha = 0.55f),
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = album.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = activeTheme.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = "Pinned",
+                                tint = activeTheme.primaryAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = itemCountLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = activeTheme.textSecondary
+                    )
+                }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Album options",
+                            tint = activeTheme.textSecondary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        modifier = Modifier.background(activeTheme.surface)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (isPinned) "Unpin album" else "Pin to top", color = activeTheme.textPrimary) },
+                            onClick = { menuExpanded = false; onTogglePin() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rename", color = activeTheme.textPrimary) },
+                            onClick = { menuExpanded = false; onRenameRequest() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remove album", color = MaterialTheme.colorScheme.error) },
+                            onClick = { menuExpanded = false; onDeleteRequest() }
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
 
-                // 1-Tap Pin / Favorite Album Button (top-left)
+    // Full-bleed Image-Led Aurora Album Tile
+    Surface(
+        shape = RoundedCornerShape(cornerRadius),
+        color = activeTheme.surfaceVariant,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = activeTheme.borderStroke.copy(alpha = 0.65f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(if (isCompact3Col) 0.86f else 0.96f)
+            .clip(RoundedCornerShape(cornerRadius))
+            .clickable(onClick = onClick)
+            .testTag("album_card_${album.name}")
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            val coverPath = previewPaths.firstOrNull()
+            if (coverPath != null) {
+                AsyncImage(
+                    model = remember(coverPath) {
+                        PhotoImageProcessor.buildThumbnailRequest(
+                            context,
+                            coverPath,
+                            if (isCompact3Col) 260 else 420,
+                            if (isCompact3Col) 260 else 420
+                        )
+                    },
+                    contentDescription = album.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Refined dark bottom scrim for crisp photographic title contrast
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.52f)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xFF0B0A10).copy(alpha = 0.82f)
+                                )
+                            )
+                        )
+                )
+            } else {
+                // Minimal calm empty album placeholder (no oversized generic icon)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    activeTheme.surface,
+                                    activeTheme.surfaceVariant
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhotoLibrary,
+                        contentDescription = null,
+                        tint = activeTheme.textSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(if (isCompact3Col) 22.dp else 28.dp)
+                    )
+                }
+            }
+
+            // Pin badge (top-left) — keeps minimal footprint while preserving 48dp touch area
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onTogglePin)
+                    .padding(8.dp)
+                    .testTag("album_pin_toggle_${album.name}")
+            ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (isPinned) activeTheme.primaryAccent else Color(0xFF1F1C1A).copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onTogglePin)
-                        .testTag("album_pin_toggle_${album.name}")
+                    color = if (isPinned) activeTheme.primaryAccent else Color(0xFF100E16).copy(alpha = 0.45f),
+                    modifier = Modifier.size(26.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = if (isPinned) "Unpin album" else "Pin album to top",
-                            tint = if (isPinned) Color.White else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(15.dp)
+                            tint = if (isPinned) activeTheme.onPrimaryAccent else Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
+            }
 
-                // Subtle overlay count badge
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color(0xFF1F1C1A).copy(alpha = 0.76f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = "${album.photoCount}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+            // Overflow actions menu (top-right, hidden visually on compact 3-col to keep photos clean)
+            if (!isCompact3Col) {
+                Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("album_menu_${album.name}")
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF100E16).copy(alpha = 0.45f),
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Album options",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        modifier = Modifier.background(activeTheme.surface)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (isPinned) "Unpin album" else "Pin to top", color = activeTheme.textPrimary) },
+                            onClick = { menuExpanded = false; onTogglePin() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rename", color = activeTheme.textPrimary) },
+                            onClick = { menuExpanded = false; onRenameRequest() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remove album", color = MaterialTheme.colorScheme.error) },
+                            onClick = { menuExpanded = false; onDeleteRequest() }
+                        )
+                    }
                 }
             }
 
+            // Title & live count overlay
             Column(
                 modifier = Modifier
+                    .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .padding(horizontal = if (isCompact3Col) 8.dp else 12.dp, vertical = if (isCompact3Col) 8.dp else 11.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
                     text = album.name,
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    style = (if (isCompact3Col) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium).copy(
                         fontWeight = FontWeight.SemiBold
                     ),
-                    color = activeTheme.textPrimary,
+                    color = if (coverPath != null) Color.White else activeTheme.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = itemCountLabel,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = activeTheme.textSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (coverPath != null) Color.White.copy(alpha = 0.78f) else activeTheme.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

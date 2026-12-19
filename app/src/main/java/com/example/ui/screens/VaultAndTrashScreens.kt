@@ -77,11 +77,12 @@ import com.example.data.PhotoImageProcessor
 @Composable
 fun VaultScreen(
     isUnlocked: Boolean,
-    currentPinHint: String,
+    hasCustomPin: Boolean,
     vaultPhotos: List<PhotoEntity>,
     biometricEnabled: Boolean = true,
     onToggleBiometric: () -> Unit = {},
     onAttemptUnlock: (String) -> Boolean,
+    onQuickUnlock: () -> Unit = {},
     onLockVault: () -> Unit,
     onChangePin: (String) -> Unit,
     onPhotoClick: (PhotoEntity) -> Unit,
@@ -140,7 +141,11 @@ fun VaultScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Enter your 4-digit PIN to inspect hidden photographs (Current PIN: $currentPinHint)",
+                text = if (hasCustomPin) {
+                    "Enter your 4-digit PIN to inspect hidden photographs"
+                } else {
+                    "Enter your 4-digit PIN (default 1234 — change it once unlocked)"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -185,7 +190,11 @@ fun VaultScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Incorrect PIN. Try $currentPinHint",
+                        text = if (hasCustomPin) {
+                            "Incorrect PIN. Please try again."
+                        } else {
+                            "Incorrect PIN. Initial default PIN is 1234."
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -258,29 +267,29 @@ fun VaultScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Biometric / Passkey 1-Tap Quick Unlock Button (when enabled)
+            // Quick Unlock Button (when enabled)
             if (biometricEnabled) {
                 OutlinedButton(
                     onClick = {
                         pinError = false
                         enteredDigits = ""
-                        onAttemptUnlock(currentPinHint)
+                        onQuickUnlock()
                     },
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.testTag("vault_biometric_unlock_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.LockOpen,
-                        contentDescription = "Biometric Passkey Unlock",
+                        contentDescription = "Quick Unlock",
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Quick Unlock with Biometrics / Passkey")
+                    Text("Quick Unlock Vault")
                 }
             } else {
                 Text(
-                    text = "Biometric quick-unlock disabled • Enter PIN to open",
+                    text = "Quick unlock disabled • Enter your PIN to open",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -422,7 +431,7 @@ fun VaultScreen(
                 items(vaultPhotos, key = { it.id }) { photo ->
                     val vaultContext = LocalContext.current
                     val vaultThumbModel = remember(photo.id, photo.filePath) {
-                        PhotoImageProcessor.buildThumbnailRequest(vaultContext, photo.filePath, 360, 360)
+                        PhotoImageProcessor.buildThumbnailRequest(vaultContext, photo.filePath, 220, 220)
                     }
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -668,7 +677,7 @@ fun RecycleBinScreen(
             items(trashedPhotos, key = { it.id }) { photo ->
                 val trashContext = LocalContext.current
                 val trashThumbModel = remember(photo.id, photo.filePath) {
-                    PhotoImageProcessor.buildThumbnailRequest(trashContext, photo.filePath, 360, 360)
+                    PhotoImageProcessor.buildThumbnailRequest(trashContext, photo.filePath, 220, 220)
                 }
                 Card(
                     shape = RoundedCornerShape(16.dp),

@@ -48,6 +48,7 @@ import com.example.ui.theme.LocalCompleteUiTheme
 
 enum class StudioSubScreen {
     DASHBOARD,
+    COMBINE_SCREENSHOTS,
     PHOTO_EDITOR,
     COLLAGE_MAKER,
     COMPRESSION_STUDIO,

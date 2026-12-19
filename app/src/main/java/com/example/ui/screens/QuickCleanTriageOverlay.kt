@@ -314,8 +314,12 @@ fun QuickCleanTriageOverlay(
                                 .alpha(0.7f)
                                 .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(26.dp))
                         ) {
+                            val nextCtx = androidx.compose.ui.platform.LocalContext.current
+                            val nextReq = remember(nextPhoto.id, nextPhoto.filePath) {
+                                PhotoImageProcessor.buildPreviewRequest(nextCtx, nextPhoto.filePath, 1280)
+                            }
                             AsyncImage(
-                                model = PhotoImageProcessor.resolveCoilModel(nextPhoto.filePath),
+                                model = nextReq,
                                 contentDescription = nextPhoto.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -385,8 +389,12 @@ fun QuickCleanTriageOverlay(
                             .testTag("quick_clean_active_card")
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            val activeCtx = androidx.compose.ui.platform.LocalContext.current
+                            val activeReq = remember(activePhoto.id, activePhoto.filePath) {
+                                PhotoImageProcessor.buildPreviewRequest(activeCtx, activePhoto.filePath, 1280)
+                            }
                             AsyncImage(
-                                model = PhotoImageProcessor.resolveCoilModel(activePhoto.filePath),
+                                model = activeReq,
                                 contentDescription = activePhoto.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

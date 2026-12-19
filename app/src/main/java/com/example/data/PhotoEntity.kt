@@ -1,13 +1,22 @@
 package com.example.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-@Entity(tableName = "photos")
+@Entity(
+    tableName = "photos",
+    indices = [
+        Index(value = ["isTrashed", "isVaultLocked", "dateTaken"]),
+        Index(value = ["albumName"]),
+        Index(value = ["isFavorite"]),
+        Index(value = ["isVideo"])
+    ]
+)
 data class PhotoEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,

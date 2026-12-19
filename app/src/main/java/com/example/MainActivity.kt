@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -173,6 +174,8 @@ import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
 import java.io.File
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Tune
 import coil.Coil
 import coil.ImageLoader
@@ -180,21 +183,30 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.ui.screens.GrowthTimelineScreen
 import com.example.ui.screens.GrowthTimelineSetupBottomSheet
+import com.example.ui.screens.MemoriesTabScreen
 import com.example.ui.screens.PeopleDirectoryScreen
 import com.example.ui.screens.PersonDetailScreen
 import com.example.ui.screens.QuickCleanTriageOverlay
 import com.example.ui.screens.RichSearchOverlay
+import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.StudioTabScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Optimized Coil ImageLoader with 35% memory cache, 200MB disk cache, hardware bitmaps, and zero crossfade lag
+        // Hardware-accelerated Coil ImageLoader: Android 10+ MediaStore.loadThumbnail (1-3ms/thumb),
+        // 35% memory cache, 200MB persistent disk cache, bounded IO decoders, hardware RGB_565 bitmaps, zero crossfade lag
+        val decodeDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(6)
         val imageLoader = ImageLoader.Builder(this)
+            .components {
+                add(com.example.data.MediaStoreThumbnailFetcher.Factory(this@MainActivity))
+            }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.35)
+                    .strongReferencesEnabled(true)
+                    .weakReferencesEnabled(true)
                     .build()
             }
             .diskCache {
@@ -203,6 +215,8 @@ class MainActivity : ComponentActivity() {
                     .maxSizeBytes(200L * 1024 * 1024)
                     .build()
             }
+            .fetcherDispatcher(decodeDispatcher)
+            .decoderDispatcher(decodeDispatcher)
             .allowHardware(true)
             .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
             .respectCacheHeaders(false)
@@ -223,6 +237,10 @@ class MainActivity : ComponentActivity() {
                 factory = GalleryViewModel.Factory(context)
             )
             val activeTheme by galleryViewModel.activeTheme.collectAsStateWithLifecycle()
+            val systemInDark = isSystemInDarkTheme()
+            LaunchedEffect(systemInDark) {
+                galleryViewModel.setSystemInDarkTheme(systemInDark)
+            }
 
             LaunchedEffect(activeTheme.isLight) {
                 if (activeTheme.isLight) {
@@ -269,9 +287,16 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val vaultPhotos by viewModel.vaultPhotos.collectAsStateWithLifecycle()
     val trashedPhotos by viewModel.trashedPhotos.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val smartAlbums by viewModel.smartAlbums.collectAsStateWithLifecycle()
+    val memoryCollections by viewModel.memoryCollections.collectAsStateWithLifecycle()
     val albumSortOption by viewModel.albumSortOption.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val milestones by viewModel.milestones.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val selectedAccentId by viewModel.selectedAccentId.collectAsStateWithLifecycle()
+    val useRoundedThumbnails by viewModel.useRoundedThumbnails.collectAsStateWithLifecycle()
+    val cloudAiConsentEnabled by viewModel.cloudAiConsentEnabled.collectAsStateWithLifecycle()
+    val faceClusteringEnabled by viewModel.faceClusteringEnabled.collectAsStateWithLifecycle()
     val availableTags by viewModel.availableTags.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectedPhotoIds.collectAsStateWithLifecycle()
     val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
@@ -279,12 +304,14 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val inspectedExifPhotoId by viewModel.inspectedExifPhotoId.collectAsStateWithLifecycle()
     val editingPhoto by viewModel.editingPhoto.collectAsStateWithLifecycle()
     val editorInitialTab by viewModel.editorInitialTab.collectAsStateWithLifecycle()
+    val isCombiningScreenshots by viewModel.isCombiningScreenshots.collectAsStateWithLifecycle()
+    val preselectedStudioPhotoId by viewModel.preselectedStudioPhotoId.collectAsStateWithLifecycle()
     val photoForMemoryComposer by viewModel.photoForMemoryComposer.collectAsStateWithLifecycle()
     val isSlideshowPlaying by viewModel.isSlideshowPlaying.collectAsStateWithLifecycle()
     val slideshowIntervalSec by viewModel.slideshowIntervalSec.collectAsStateWithLifecycle()
     val activeHistogram by viewModel.activeHistogram.collectAsStateWithLifecycle()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsStateWithLifecycle()
-    val vaultPin by viewModel.vaultPin.collectAsStateWithLifecycle()
+    val hasCustomVaultPin by viewModel.hasCustomVaultPin.collectAsStateWithLifecycle()
     val vaultBiometricEnabled by viewModel.vaultBiometricEnabled.collectAsStateWithLifecycle()
     val personClusters by viewModel.personClusters.collectAsStateWithLifecycle()
     val photoFaceTags by viewModel.photoFaceTags.collectAsStateWithLifecycle()
@@ -299,6 +326,8 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
     var showBatchAlbumDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showThemeCatalogDialog by remember { mutableStateOf(false) }
+    var isDiaryOpen by remember { mutableStateOf(false) }
     var photosPendingPermanentDelete by remember { mutableStateOf<List<PhotoEntity>>(emptyList()) }
     var isStudioWorkspaceActive by remember { mutableStateOf(false) }
     var isSearchOverlayOpen by remember { mutableStateOf(false) }
@@ -358,10 +387,12 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> listOf(
                 Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
                 Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
             )
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> listOf(
-                Manifest.permission.READ_MEDIA_IMAGES
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO
             )
             else -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
@@ -955,6 +986,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                             } else {
                                 AlbumsGridScreen(
                                     albums = albums,
+                                    smartAlbums = smartAlbums,
                                     allPhotos = allVisiblePhotos,
                                     personClusters = personClusters,
                                     albumSortOption = albumSortOption,
@@ -965,9 +997,52 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                     onCreateAlbumClick = { showCreateAlbumDialog = true },
                                     onOpenPeopleDirectory = { isPeopleDirectoryOpen = true },
                                     onOpenGrowthTimeline = { person -> activeGrowthPersonId = person.id },
-                                    onOpenPersonDetail = { person -> activePersonId = person.id }
+                                    onOpenPersonDetail = { person -> activePersonId = person.id },
+                                    onRenameAlbum = { oldName, newName -> viewModel.renameAlbum(oldName, newName) },
+                                    onDeleteAlbumPreservingPhotos = { name -> viewModel.deleteAlbumPreservingPhotos(name) }
                                 )
                             }
+                        }
+                    }
+                    GalleryTab.MEMORIES -> {
+                        if (isDiaryOpen) {
+                            BackHandler { isDiaryOpen = false }
+                            LittleMemoriesScreen(
+                                memories = memories,
+                                milestones = milestones,
+                                availablePhotos = allVisiblePhotos,
+                                initialComposerPhoto = photoForMemoryComposer,
+                                onConsumeInitialComposerPhoto = { viewModel.consumePhotoForMemoryComposer() },
+                                onSaveMemory = { viewModel.saveLittleMemory(it) },
+                                onDeleteMemory = { viewModel.deleteLittleMemory(it) },
+                                onTogglePinMemory = { viewModel.toggleMemoryPinned(it) },
+                                onUnlockTimeCapsule = { viewModel.unlockTimeCapsule(it) },
+                                onExportPolaroid = { viewModel.exportPolaroidKeepsake(it) },
+                                onSaveMilestone = { viewModel.saveMilestoneReminder(it) },
+                                onToggleMilestoneCompleted = { viewModel.toggleMilestoneCompleted(it) },
+                                onDeleteMilestone = { viewModel.deleteMilestone(it) },
+                                onOpenPhotoInLightbox = { path ->
+                                    allVisiblePhotos.firstOrNull { it.filePath == path }?.let {
+                                        viewModel.openLightbox(it)
+                                    }
+                                }
+                            )
+                        } else {
+                            MemoriesTabScreen(
+                                activeTheme = activeTheme,
+                                collections = memoryCollections,
+                                allPhotos = allVisiblePhotos,
+                                persons = personClusters,
+                                faceTags = photoFaceTags,
+                                memories = memories,
+                                milestones = milestones,
+                                faceClusteringEnabled = faceClusteringEnabled,
+                                onToggleFaceClustering = viewModel::toggleFaceClustering,
+                                onPhotoClick = { photo -> viewModel.openLightbox(photo) },
+                                onOpenPeopleDirectory = { isPeopleDirectoryOpen = true },
+                                onOpenPerson = { person -> activePersonId = person.id },
+                                onOpenDiary = { isDiaryOpen = true }
+                            )
                         }
                     }
                     GalleryTab.STUDIO -> {
@@ -977,6 +1052,12 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                             StudioTabScreen(
                                 photos = allVisiblePhotos,
                                 activeTheme = activeTheme,
+                                preselectedPhotoId = preselectedStudioPhotoId,
+                                isExportingCombined = isCombiningScreenshots,
+                                onConsumePreselectedPhoto = viewModel::consumePreselectedStudioPhoto,
+                                onSaveCombinedScreenshots = { selectedList, stitchConfig ->
+                                    viewModel.combineScreenshots(selectedList, stitchConfig)
+                                },
                                 onAdvancedSaveEdits = { photo, cropRatio, customCropRect, rot, flipH, flipV, exp, bright, cont, sat, high, shad, temp, tint, vig, gr, fMat, fInt, smooth, saveCopy ->
                                     viewModel.applyAdvancedStudioEdits(
                                         original = photo,
@@ -1062,10 +1143,11 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                 vaultPhotos = vaultPhotos,
                                 trashedPhotos = trashedPhotos,
                                 isVaultUnlocked = isVaultUnlocked,
-                                vaultPinHint = vaultPin,
+                                hasCustomVaultPin = hasCustomVaultPin,
                                 vaultBiometricEnabled = vaultBiometricEnabled,
                                 onToggleVaultBiometric = viewModel::toggleVaultBiometric,
                                 onAttemptUnlockVault = viewModel::attemptUnlockVault,
+                                onQuickUnlockVault = viewModel::quickUnlockVault,
                                 onLockVault = viewModel::lockVault,
                                 onChangeVaultPin = viewModel::updateVaultPin,
                                 onUnhideVaultPhoto = { photo ->
@@ -1315,185 +1397,71 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         )
     }
 
-    // Settings & Complete UI Theme Chooser Modal (Houses all 11 Light/White & Dark Themes + Photo Grid Options)
+    // Organized Settings Bottom Sheet
     if (showSettingsDialog) {
+        val totalLibraryBytes = remember(allVisiblePhotos) {
+            allVisiblePhotos.sumOf { it.sizeBytes }
+        }
+        SettingsBottomSheet(
+            activeTheme = activeTheme,
+            themeMode = themeMode,
+            selectedAccentId = selectedAccentId,
+            gridDensity = filterState.gridDensity,
+            useRoundedThumbnails = useRoundedThumbnails,
+            groupByRelativeDate = filterState.groupByRelativeDate,
+            hideScreenshotsFromMainFeed = filterState.hideScreenshotsFromMainFeed,
+            aiAutoTagOnImport = aiAutoTagOnImport,
+            aiMoveIntoCategoryAlbums = aiMoveIntoCategoryAlbums,
+            cloudAiConsentEnabled = cloudAiConsentEnabled,
+            faceClusteringEnabled = faceClusteringEnabled,
+            vaultBiometricEnabled = vaultBiometricEnabled,
+            totalPhotosCount = allVisiblePhotos.size,
+            totalLibraryBytes = totalLibraryBytes,
+            onDismiss = { showSettingsDialog = false },
+            onSelectThemeMode = viewModel::setThemeMode,
+            onSelectAccent = viewModel::setAccentSwatch,
+            onOpenThemeCatalog = { showThemeCatalogDialog = true },
+            onSelectGridDensity = viewModel::setGridDensity,
+            onToggleRoundedThumbnails = viewModel::toggleRoundedThumbnails,
+            onToggleGroupByDate = viewModel::toggleGroupByRelativeDate,
+            onToggleHideScreenshots = viewModel::toggleHideScreenshotsFromMainFeed,
+            onToggleCloudAiConsent = viewModel::toggleCloudAiConsent,
+            onToggleAiAutoTagOnImport = viewModel::toggleAiAutoTagOnImport,
+            onToggleAiMoveIntoCategoryAlbums = viewModel::toggleAiMoveIntoCategoryAlbums,
+            onToggleFaceClustering = viewModel::toggleFaceClustering,
+            onToggleVaultBiometric = viewModel::toggleVaultBiometric,
+            onOpenVault = { viewModel.selectTab(GalleryTab.STUDIO) },
+            onOpenRecycleBin = { viewModel.selectTab(GalleryTab.STUDIO) },
+            onClearThumbnailCache = viewModel::clearThumbnailCache,
+            onSyncDeviceGallery = { viewModel.syncDeviceGalleryAutomatically(silent = false) }
+        )
+    }
+
+    if (showThemeCatalogDialog) {
         AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
+            onDismissRequest = { showThemeCatalogDialog = false },
             shape = RoundedCornerShape(24.dp),
             containerColor = activeTheme.surface,
-            titleContentColor = activeTheme.textPrimary,
-            textContentColor = activeTheme.textSecondary,
             title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Appearance & Themes",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            color = activeTheme.textPrimary
-                        )
-                        Text(
-                            text = "Version ${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = activeTheme.primaryAccent
-                        )
-                    }
-                    IconButton(
-                        onClick = { showSettingsDialog = false },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = activeTheme.textSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = "Theme Catalog",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = activeTheme.textPrimary
+                )
             },
             text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = activeTheme.primaryAccent.copy(alpha = 0.08f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, activeTheme.primaryAccent.copy(alpha = 0.2f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "Active Theme: ${activeTheme.name.replace(" (Light)", "").replace(" (Dark)", "")}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = activeTheme.primaryAccent
-                            )
-                            Text(
-                                text = "Photo Grid: ${filterState.gridDensity.label} • ${if (filterState.isSquareGrid) "1:1 Square" else "Adaptive Ratio"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = activeTheme.textSecondary
-                            )
-                        }
-                    }
-
-                    // Quick Default Minimalist Pure White & Dark UI Buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                viewModel.selectCompleteTheme(
-                                    AppThemeCatalog.findById("warm_editorial_light")
-                                )
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (activeTheme.id == "warm_editorial_light") activeTheme.primaryAccent else activeTheme.surfaceVariant,
-                                contentColor = if (activeTheme.id == "warm_editorial_light") activeTheme.onPrimaryAccent else activeTheme.textPrimary
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_pure_white_button")
-                        ) {
-                            Icon(Icons.Default.LightMode, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Warm Cream", fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(
-                            onClick = {
-                                viewModel.selectCompleteTheme(AppThemeCatalog.darkThemes.first())
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (!activeTheme.isLight) activeTheme.primaryAccent else activeTheme.surfaceVariant,
-                                contentColor = if (!activeTheme.isLight) activeTheme.onPrimaryAccent else activeTheme.textPrimary
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_dark_ui_button")
-                        ) {
-                            Icon(Icons.Default.DarkMode, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Dark UI", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    // Complete UI Design Switcher (All 11 Light/White & Dark Themes)
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     CompleteUiDesignSwitcherCard(
                         activeTheme = activeTheme,
                         selectedCategory = themeFilterCategory,
                         onSelectCategory = viewModel::setThemeFilterCategory,
                         onSelectTheme = viewModel::selectCompleteTheme
                     )
-
-                    // Photo Grid Columns Selector
-                    Text(
-                        text = "DEFAULT PHOTO GRID COLUMNS",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.6.sp
-                        ),
-                        color = activeTheme.textSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            GridDensity.THREE,
-                            GridDensity.FOUR,
-                            GridDensity.FIVE,
-                            GridDensity.TWO,
-                            GridDensity.LIST
-                        ).forEach { density ->
-                            val isSelected = filterState.gridDensity == density
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (isSelected) activeTheme.primaryAccent else activeTheme.surfaceVariant,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { viewModel.setGridDensity(density) }
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "${density.columns}×",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
-                                        ),
-                                        color = if (isSelected) activeTheme.onPrimaryAccent else activeTheme.textPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = { showSettingsDialog = false },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = activeTheme.primaryAccent,
-                        contentColor = activeTheme.onPrimaryAccent
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                Button(onClick = { showThemeCatalogDialog = false }) {
+                    Text("Done")
                 }
             }
         )
@@ -1700,23 +1668,14 @@ private fun FloatingGalleryBottomDock(
     onSelectTab: (GalleryTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val frostedContainerColor = if (activeTheme.isLight) {
-        activeTheme.dockBackground.copy(alpha = 0.96f)
+    val frostedContainerColor = activeTheme.dockBackground.copy(
+        alpha = if (activeTheme.isLight) 0.94f else 0.92f
+    )
+    val dockBorderColor = if (activeTheme.isLight) {
+        activeTheme.borderStroke.copy(alpha = 0.85f)
     } else {
-        Color(0xFF18181C).copy(alpha = 0.96f)
+        activeTheme.borderStroke.copy(alpha = 0.9f)
     }
-    val glassBorderBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = if (activeTheme.isLight) 0.55f else 0.12f),
-            if (activeTheme.isLight) activeTheme.borderStroke.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.08f)
-        )
-    )
-    val glassSheenBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = if (activeTheme.isLight) 0.28f else 0.06f),
-            Color.Transparent
-        )
-    )
 
     Box(
         modifier = modifier
@@ -1725,62 +1684,65 @@ private fun FloatingGalleryBottomDock(
                 Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        activeTheme.background.copy(alpha = if (activeTheme.isLight) 0.85f else 0.88f),
+                        activeTheme.background.copy(alpha = if (activeTheme.isLight) 0.82f else 0.86f),
                         activeTheme.background.copy(alpha = 0.98f)
                     )
                 )
             )
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("bottom_navigation_bar"),
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(32.dp),
             color = frostedContainerColor,
-            shadowElevation = 24.dp,
+            shadowElevation = if (activeTheme.isLight) 12.dp else 20.dp,
             modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .height(62.dp)
-                .border(1.dp, glassBorderBrush, RoundedCornerShape(50))
+                .height(64.dp)
+                .border(1.dp, dockBorderColor, RoundedCornerShape(32.dp))
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(glassSheenBrush)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FloatingDockTabItem(
-                        tab = GalleryTab.PICS,
-                        selected = currentTab == GalleryTab.PICS,
-                        icon = Icons.Default.PhotoLibrary,
-                        activeTheme = activeTheme,
-                        onClick = { onSelectTab(GalleryTab.PICS) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FloatingDockTabItem(
-                        tab = GalleryTab.ALBUMS,
-                        selected = currentTab == GalleryTab.ALBUMS,
-                        icon = Icons.Default.Collections,
-                        activeTheme = activeTheme,
-                        onClick = { onSelectTab(GalleryTab.ALBUMS) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FloatingDockTabItem(
-                        tab = GalleryTab.STUDIO,
-                        selected = currentTab == GalleryTab.STUDIO,
-                        icon = Icons.Default.AutoAwesome,
-                        activeTheme = activeTheme,
-                        onClick = { onSelectTab(GalleryTab.STUDIO) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                FloatingDockTabItem(
+                    tab = GalleryTab.PICS,
+                    selected = currentTab == GalleryTab.PICS,
+                    icon = Icons.Default.PhotoLibrary,
+                    activeTheme = activeTheme,
+                    onClick = { onSelectTab(GalleryTab.PICS) },
+                    modifier = Modifier.weight(1f)
+                )
+                FloatingDockTabItem(
+                    tab = GalleryTab.ALBUMS,
+                    selected = currentTab == GalleryTab.ALBUMS,
+                    icon = Icons.Default.Collections,
+                    activeTheme = activeTheme,
+                    onClick = { onSelectTab(GalleryTab.ALBUMS) },
+                    modifier = Modifier.weight(1f)
+                )
+                FloatingDockTabItem(
+                    tab = GalleryTab.MEMORIES,
+                    selected = currentTab == GalleryTab.MEMORIES,
+                    icon = Icons.Default.MenuBook,
+                    activeTheme = activeTheme,
+                    onClick = { onSelectTab(GalleryTab.MEMORIES) },
+                    modifier = Modifier.weight(1f)
+                )
+                FloatingDockTabItem(
+                    tab = GalleryTab.STUDIO,
+                    selected = currentTab == GalleryTab.STUDIO,
+                    icon = Icons.Default.AutoAwesome,
+                    activeTheme = activeTheme,
+                    onClick = { onSelectTab(GalleryTab.STUDIO) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -1808,29 +1770,25 @@ private fun SelectedPhotosBottomActionDock(
     modifier: Modifier = Modifier
 ) {
     val accent = activeTheme.primaryAccent
-    val dockContainer = if (activeTheme.isLight) {
-        activeTheme.surface.copy(alpha = 0.96f)
-    } else {
-        Color(0xFF141518).copy(alpha = 0.94f)
-    }
-    val actionInk = if (activeTheme.isLight) activeTheme.textPrimary else Color.White
-    val pillBg = if (activeTheme.isLight) {
-        activeTheme.surfaceVariant.copy(alpha = 0.85f)
-    } else {
-        Color.White.copy(alpha = 0.11f)
-    }
+    val dockContainer = activeTheme.dockBackground.copy(
+        alpha = if (activeTheme.isLight) 0.96f else 0.95f
+    )
+    val actionInk = activeTheme.textPrimary
+    val pillBg = activeTheme.surfaceVariant.copy(
+        alpha = if (activeTheme.isLight) 0.88f else 0.92f
+    )
 
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = dockContainer,
-        shadowElevation = 18.dp,
+        shadowElevation = if (activeTheme.isLight) 14.dp else 20.dp,
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .border(
                 1.dp,
-                if (activeTheme.isLight) activeTheme.borderStroke else Color.White.copy(alpha = 0.16f),
+                activeTheme.borderStroke,
                 RoundedCornerShape(26.dp)
             )
             .testTag("selected_photos_bottom_dock")
@@ -2086,57 +2044,61 @@ private fun FloatingDockTabItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val itemScale by animateFloatAsState(
-        targetValue = if (selected) 1.02f else 1f,
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "dock_tab_scale"
+        label = "dock_tab_icon_scale"
     )
     val pillColor by animateColorAsState(
-        targetValue = if (selected) activeTheme.primaryAccent else Color.Transparent,
+        targetValue = if (selected) activeTheme.primaryAccent.copy(alpha = if (activeTheme.isLight) 0.14f else 0.22f) else Color.Transparent,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "dock_tab_pill_color"
     )
     val contentTint by animateColorAsState(
-        targetValue = if (selected) activeTheme.onPrimaryAccent else activeTheme.textSecondary,
+        targetValue = if (selected) activeTheme.primaryAccent else activeTheme.textSecondary,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "dock_tab_content_tint"
     )
 
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(24.dp),
         color = pillColor,
         modifier = modifier
-            .height(48.dp)
-            .scale(itemScale)
-            .clip(RoundedCornerShape(50))
+            .height(50.dp)
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .testTag("nav_tab_${tab.name.lowercase()}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = tab.label,
                 tint = contentTint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier
+                    .size(20.dp)
+                    .scale(iconScale)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = tab.label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    letterSpacing = 0.2.sp
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    letterSpacing = 0.1.sp
                 ),
                 color = contentTint,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
             )
         }
     }

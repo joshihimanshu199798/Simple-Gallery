@@ -558,8 +558,12 @@ private fun FlashbackSpotlightCard(
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val spotlightCtx = androidx.compose.ui.platform.LocalContext.current
+            val spotlightReq = remember(memory.id, memory.photoFilePath) {
+                PhotoImageProcessor.buildThumbnailRequest(spotlightCtx, memory.photoFilePath, 220, 220)
+            }
             AsyncImage(
-                model = PhotoImageProcessor.resolveCoilModel(memory.photoFilePath),
+                model = spotlightReq,
                 contentDescription = memory.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -726,8 +730,12 @@ private fun PolaroidMemoryCard(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onOpenPhoto() }
                 ) {
+                    val polaroidCtx = androidx.compose.ui.platform.LocalContext.current
+                    val polaroidReq = remember(memory.id, memory.photoFilePath) {
+                        PhotoImageProcessor.buildPreviewRequest(polaroidCtx, memory.photoFilePath, 1200)
+                    }
                     AsyncImage(
-                        model = PhotoImageProcessor.resolveCoilModel(memory.photoFilePath),
+                        model = polaroidReq,
                         contentDescription = memory.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -954,8 +962,12 @@ private fun MilestoneReminderCard(
             }
 
             if (milestone.linkedPhotoPath != null && PhotoImageProcessor.canDisplayPhotoPath(milestone.linkedPhotoPath)) {
+                val milestoneCtx = androidx.compose.ui.platform.LocalContext.current
+                val milestoneReq = remember(milestone.id, milestone.linkedPhotoPath) {
+                    PhotoImageProcessor.buildThumbnailRequest(milestoneCtx, milestone.linkedPhotoPath, 160, 160)
+                }
                 AsyncImage(
-                    model = PhotoImageProcessor.resolveCoilModel(milestone.linkedPhotoPath),
+                    model = milestoneReq,
                     contentDescription = milestone.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -1171,8 +1183,12 @@ private fun MemoryComposerBottomSheet(
                                 if (title.isBlank()) title = "${photo.title} Keepsake"
                             }
                     ) {
+                        val pickCtx = androidx.compose.ui.platform.LocalContext.current
+                        val pickReq = remember(photo.id, photo.filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(pickCtx, photo.filePath, 160, 160)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(photo.filePath),
+                            model = pickReq,
                             contentDescription = photo.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()

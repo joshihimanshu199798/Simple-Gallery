@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -547,7 +548,23 @@ fun PhotoGalleryScreen(
                 .fillMaxSize()
                 .testTag("photo_gallery_pull_to_refresh")
         ) {
+            val mediaGridState = rememberLazyGridState()
+            val mediaPrefetchPaths = remember(filteredImages) {
+                filteredImages.map { it.contentUri.toString() }
+            }
+            val mediaThumbPx = remember(gridColumns) {
+                com.example.data.optimalGridThumbSizePx(gridColumns)
+            }
+            com.example.data.PrefetchGridThumbnails(
+                gridState = mediaGridState,
+                photoPaths = mediaPrefetchPaths,
+                thumbSizePx = mediaThumbPx,
+                headerItemOffset = 1,
+                overscanCount = 18
+            )
+
             LazyVerticalGrid(
+                state = mediaGridState,
                 columns = GridCells.Fixed(gridColumns),
                 modifier = Modifier
                     .fillMaxSize()
@@ -1419,13 +1436,14 @@ private fun MediaStoreGridPhotoCard(
     )
 
     val context = LocalContext.current
-    val thumbnailRequest = remember(item.id, item.contentUri, item.sizeBytes) {
-        PhotoImageProcessor.buildThumbnailRequest(context, item.contentUri.toString())
+    val thumbPx = if (isCompact) 200 else 260
+    val thumbnailRequest = remember(item.id, item.contentUri, item.sizeBytes, thumbPx) {
+        PhotoImageProcessor.buildThumbnailRequest(context, item.contentUri.toString(), thumbPx, thumbPx)
     }
 
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
+        colors = CardDefaults.cardColors(containerColor = activeTheme.surfaceVariant),
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
@@ -1438,7 +1456,11 @@ private fun MediaStoreGridPhotoCard(
             )
             .testTag("photo_gallery_grid_item_${item.id}")
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(activeTheme.surfaceVariant)
+        ) {
             AsyncImage(
                 model = thumbnailRequest,
                 contentDescription = item.cleanTitle,

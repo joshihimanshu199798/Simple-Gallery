@@ -17,6 +17,8 @@ import com.example.data.CropAspectRatio
 import com.example.data.GalleryDatabase
 import com.example.data.GalleryRepository
 import com.example.data.GridDensity
+import com.example.data.MemoryCollection
+import com.example.data.MemoryCollectionEngine
 import com.example.data.MemoryEntryEntity
 import com.example.data.MilestoneReminderEntity
 import com.example.data.PersonClusterEntity
@@ -24,14 +26,21 @@ import com.example.data.PhotoEntity
 import com.example.data.PhotoFaceTagEntity
 import com.example.data.PhotoFilterPreset
 import com.example.data.PhotoImageProcessor
+import com.example.data.SmartSearchEngine
 import com.example.data.SortOption
+import com.example.data.ThumbnailMemoryCache
+import com.example.data.VaultSecurityManager
 import com.example.service.AiOrganizerStatusBus
 import com.example.service.AiOrganizerUiState
 import com.example.service.AiPhotoAnalysisResult
 import com.example.service.AiPhotoOrganizerService
+import com.example.ui.theme.AccentPaletteCatalog
 import com.example.ui.theme.AppThemeCatalog
 import com.example.ui.theme.CompleteUiThemeSpec
 import com.example.ui.theme.GalleryLayoutStyle
+import com.example.ui.theme.ThemeMode
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +56,7 @@ import kotlinx.coroutines.launch
 enum class GalleryTab(val label: String) {
     PICS("Photos"),
     ALBUMS("Albums"),
+    MEMORIES("Memories"),
     STUDIO("Studio")
 }
 
@@ -82,12 +92,41 @@ class GalleryViewModel(
     )
     val aiAutoTagOnImport: StateFlow<Boolean> = _aiAutoTagOnImport.asStateFlow()
 
+    private val _cloudAiConsentEnabled = MutableStateFlow(
+        prefs.getBoolean("cloud_ai_consent_enabled", false)
+    )
+    val cloudAiConsentEnabled: StateFlow<Boolean> = _cloudAiConsentEnabled.asStateFlow()
+
+    private val _faceClusteringEnabled = MutableStateFlow(
+        prefs.getBoolean("face_clustering_enabled", true)
+    )
+    val faceClusteringEnabled: StateFlow<Boolean> = _faceClusteringEnabled.asStateFlow()
+
+    private val _useRoundedThumbnails = MutableStateFlow(
+        prefs.getBoolean("use_rounded_thumbnails", true)
+    )
+    val useRoundedThumbnails: StateFlow<Boolean> = _useRoundedThumbnails.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(
+        prefs.getString("theme_mode_v5", ThemeMode.DARK.name)
+            ?.let { saved -> ThemeMode.entries.firstOrNull { it.name == saved } }
+            ?: ThemeMode.DARK
+    )
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _systemInDarkTheme = MutableStateFlow(true)
+
+    private val _selectedAccentId = MutableStateFlow(
+        prefs.getString("selected_accent_id_v5", null)
+    )
+    val selectedAccentId: StateFlow<String?> = _selectedAccentId.asStateFlow()
+
     private val _currentTab = MutableStateFlow(GalleryTab.PICS)
     val currentTab: StateFlow<GalleryTab> = _currentTab.asStateFlow()
 
     private val _baseTheme = MutableStateFlow(
         AppThemeCatalog.findById(
-            prefs.getString("active_theme_id_v4", AppThemeCatalog.defaultDarkTheme.id)
+            prefs.getString("active_theme_id_v5", AppThemeCatalog.defaultDarkTheme.id)
                 ?: AppThemeCatalog.defaultDarkTheme.id
         )
     )
@@ -101,12 +140,32 @@ class GalleryViewModel(
 
     val activeTheme: StateFlow<CompleteUiThemeSpec> = combine(
         _baseTheme,
-        _layoutStyleOverride
-    ) { theme, layoutOverride ->
-        if (layoutOverride != null) {
-            theme.copy(layoutStyle = layoutOverride)
+        _layoutStyleOverride,
+        _themeMode,
+        _systemInDarkTheme,
+        _selectedAccentId
+    ) { base, layoutOverride, mode, systemDark, accentId ->
+        val resolvedBase = when (mode) {
+            ThemeMode.DARK -> if (base.isLight) AppThemeCatalog.defaultDarkTheme else base
+            ThemeMode.LIGHT -> if (!base.isLight) AppThemeCatalog.defaultLightTheme else base
+            ThemeMode.SYSTEM -> if (systemDark) {
+                if (base.isLight) AppThemeCatalog.defaultDarkTheme else base
+            } else {
+                if (!base.isLight) AppThemeCatalog.defaultLightTheme else base
+            }
+        }
+        val swatch = AccentPaletteCatalog.findById(accentId)
+        val accentApplied = if (swatch != null) {
+            resolvedBase.copy(
+                primaryAccent = if (resolvedBase.isLight) swatch.lightAccent else swatch.darkAccent
+            )
         } else {
-            theme
+            resolvedBase
+        }
+        if (layoutOverride != null) {
+            accentApplied.copy(layoutStyle = layoutOverride)
+        } else {
+            accentApplied
         }
     }.stateIn(
         viewModelScope,
@@ -132,6 +191,12 @@ class GalleryViewModel(
 
     private val _isWatermarkModalOpen = MutableStateFlow(false)
     val isWatermarkModalOpen: StateFlow<Boolean> = _isWatermarkModalOpen.asStateFlow()
+
+    private val _isCombiningScreenshots = MutableStateFlow(false)
+    val isCombiningScreenshots: StateFlow<Boolean> = _isCombiningScreenshots.asStateFlow()
+
+    private val _preselectedStudioPhotoId = MutableStateFlow<Long?>(null)
+    val preselectedStudioPhotoId: StateFlow<Long?> = _preselectedStudioPhotoId.asStateFlow()
 
     private val _filterState = MutableStateFlow(
         GalleryFilterState(
@@ -182,8 +247,10 @@ class GalleryViewModel(
     private val _isVaultUnlocked = MutableStateFlow(false)
     val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
 
-    private val _vaultPin = MutableStateFlow(prefs.getString("vault_pin", "1234") ?: "1234")
-    val vaultPin: StateFlow<String> = _vaultPin.asStateFlow()
+    private val _hasCustomVaultPin = MutableStateFlow(
+        VaultSecurityManager.hasCustomPin(appContext)
+    )
+    val hasCustomVaultPin: StateFlow<Boolean> = _hasCustomVaultPin.asStateFlow()
 
     private val _vaultBiometricEnabled = MutableStateFlow(
         prefs.getBoolean("vault_biometric_enabled", true)
@@ -244,6 +311,13 @@ class GalleryViewModel(
         prefs.edit().putString("preferred_album_sort", option.name).commit()
     }
 
+    val smartAlbums: StateFlow<List<AlbumSummary>> = repository.smartAlbumsSummaryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val memoryCollections: StateFlow<List<MemoryCollection>> = combine(allVisiblePhotos) { (photos) ->
+        MemoryCollectionEngine.buildCollections(photos)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val memories: StateFlow<List<MemoryEntryEntity>> = repository.memoriesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -274,6 +348,8 @@ class GalleryViewModel(
             !filter.selectedTag.equals("Screenshots", ignoreCase = true) &&
             !filter.selectedTag.equals("Screenshot", ignoreCase = true)
 
+        val parsedSearch = if (hasSearch) SmartSearchEngine.parse(query) else null
+
         val filtered = if (!hasAlbumFilter && !hasTagFilter && !hasSearch && !shouldHideScreenshots) {
             photos
         } else {
@@ -282,24 +358,24 @@ class GalleryViewModel(
                     return@filter false
                 }
 
-                val matchesAlbum = !hasAlbumFilter ||
-                    photo.albumName.equals(filter.selectedAlbumName, ignoreCase = true)
+                val matchesAlbum = !hasAlbumFilter || when (filter.selectedAlbumName) {
+                    "Favorites" -> photo.isFavorite
+                    "Recently Added" -> photo.dateTaken >= System.currentTimeMillis() - 7L * 86_400_000L
+                    "Videos" -> photo.isVideo || photo.mimeType.startsWith("video/", ignoreCase = true)
+                    "Large Files" -> photo.sizeBytes >= 5L * 1024L * 1024L
+                    "Edited Photos" -> photo.matchesCategory("Edited")
+                    "WhatsApp Images" -> !photo.isVideo && (photo.albumName.contains("WhatsApp", ignoreCase = true) || photo.filePath.contains("WhatsApp", ignoreCase = true))
+                    "WhatsApp Videos" -> photo.isVideo && (photo.albumName.contains("WhatsApp", ignoreCase = true) || photo.filePath.contains("WhatsApp", ignoreCase = true))
+                    "Instagram" -> photo.albumName.contains("Instagram", ignoreCase = true) || photo.filePath.contains("Instagram", ignoreCase = true)
+                    "Downloads" -> photo.albumName.contains("Download", ignoreCase = true) || photo.filePath.contains("/Download", ignoreCase = true)
+                    "Camera" -> photo.matchesCategory("Camera")
+                    "Screenshots" -> photo.isScreenshot()
+                    else -> photo.albumName.equals(filter.selectedAlbumName, ignoreCase = true)
+                }
 
                 val matchesTag = !hasTagFilter || photo.matchesCategory(filter.selectedTag)
 
-                val matchesSearch = !hasSearch ||
-                    photo.title.lowercase().contains(query) ||
-                    photo.fileName.lowercase().contains(query) ||
-                    photo.dateHeader.lowercase().contains(query) ||
-                    photo.shortDateText.lowercase().contains(query) ||
-                    photo.isoDateText.lowercase().contains(query) ||
-                    photo.fullTimestampText.lowercase().contains(query) ||
-                    photo.relativeDateGroup().lowercase().contains(query) ||
-                    photo.albumName.lowercase().contains(query) ||
-                    photo.tags.lowercase().contains(query) ||
-                    photo.locationTag.lowercase().contains(query) ||
-                    photo.cameraModel.lowercase().contains(query) ||
-                    photo.notes.lowercase().contains(query)
+                val matchesSearch = parsedSearch == null || SmartSearchEngine.matches(photo, parsedSearch)
 
                 matchesAlbum && matchesTag && matchesSearch
             }
@@ -323,9 +399,16 @@ class GalleryViewModel(
     }
 
     init {
+        VaultSecurityManager.initializeAndMigrateIfNeeded(appContext)
+        _hasCustomVaultPin.value = VaultSecurityManager.hasCustomPin(appContext)
         try {
             appContext.contentResolver.registerContentObserver(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                true,
+                mediaStoreObserver
+            )
+            appContext.contentResolver.registerContentObserver(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 true,
                 mediaStoreObserver
             )
@@ -401,29 +484,88 @@ class GalleryViewModel(
     fun selectTab(tab: GalleryTab) {
         _currentTab.value = tab
         clearSelection()
-        if (tab != GalleryTab.ALBUMS) {
-            _filterState.update { it.copy(selectedAlbumName = null) }
+    }
+
+    fun setSystemInDarkTheme(isDark: Boolean) {
+        if (_systemInDarkTheme.value != isDark) {
+            _systemInDarkTheme.value = isDark
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+        prefs.edit().putString("theme_mode_v5", mode.name).apply()
+        postMessage("Theme mode: ${mode.label}")
+    }
+
+    fun setAccentSwatch(swatchId: String?) {
+        _selectedAccentId.value = swatchId
+        prefs.edit().apply {
+            if (swatchId == null) remove("selected_accent_id_v5")
+            else putString("selected_accent_id_v5", swatchId)
+        }.apply()
+        val label = AccentPaletteCatalog.findById(swatchId)?.label ?: "Theme Default"
+        postMessage("Accent color: $label")
+    }
+
+    fun toggleRoundedThumbnails() {
+        val next = !_useRoundedThumbnails.value
+        _useRoundedThumbnails.value = next
+        prefs.edit().putBoolean("use_rounded_thumbnails", next).apply()
+        postMessage(if (next) "Rounded thumbnails enabled" else "Square thumbnails enabled")
+    }
+
+    fun toggleCloudAiConsent() {
+        val next = !_cloudAiConsentEnabled.value
+        _cloudAiConsentEnabled.value = next
+        prefs.edit().putBoolean("cloud_ai_consent_enabled", next).apply()
+        postMessage(
+            if (next) "Optional Cloud AI features enabled"
+            else "Local-only AI mode active (no cloud uploads)"
+        )
+    }
+
+    fun toggleFaceClustering() {
+        val next = !_faceClusteringEnabled.value
+        _faceClusteringEnabled.value = next
+        prefs.edit().putBoolean("face_clustering_enabled", next).apply()
+        postMessage(
+            if (next) "On-device People & Pets grouping enabled"
+            else "People & Pets grouping paused"
+        )
+    }
+
+    @OptIn(ExperimentalCoilApi::class)
+    fun clearThumbnailCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            ThumbnailMemoryCache.clear()
+            runCatching {
+                val loader = appContext.imageLoader
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+            }
+            postMessage("Cleared thumbnail memory and disk cache")
         }
     }
 
     fun selectCompleteTheme(theme: CompleteUiThemeSpec) {
         _baseTheme.value = theme
         _layoutStyleOverride.value = null
+        val newMode = if (theme.isLight) ThemeMode.LIGHT else ThemeMode.DARK
+        _themeMode.value = newMode
+        _selectedAccentId.value = null
         prefs.edit()
-            .putString("active_theme_id_v4", theme.id)
+            .putString("active_theme_id_v5", theme.id)
+            .putString("theme_mode_v5", newMode.name)
+            .remove("selected_accent_id_v5")
             .remove("preferred_layout_style_override")
             .commit()
         postMessage("Applied UI Theme: ${theme.name}")
     }
 
     fun toggleLightDarkThemeQuick() {
-        val current = _baseTheme.value
-        val next = if (current.isLight) {
-            AppThemeCatalog.defaultDarkTheme
-        } else {
-            AppThemeCatalog.lightThemes.first()
-        }
-        selectCompleteTheme(next)
+        val next = if (activeTheme.value.isLight) ThemeMode.DARK else ThemeMode.LIGHT
+        setThemeMode(next)
     }
 
     fun cycleLayoutStyleOverride() {
@@ -758,9 +900,10 @@ class GalleryViewModel(
             postMessage("Select at least 2 photos to create a collage")
             return
         }
+        val id = photoPaths
         viewModelScope.launch {
             val saved = repository.createAdvancedCollage(
-                photoPaths = photoPaths,
+                photoPaths = id,
                 layoutMode = layoutMode,
                 aspectRatio = aspectRatio,
                 spacingDp = spacingDp,
@@ -772,6 +915,44 @@ class GalleryViewModel(
                 postMessage("Saved high-res collage to 'Collages' album!")
             } else {
                 postMessage("Unable to generate collage")
+            }
+        }
+    }
+
+    fun openCombineWithPhoto(photo: PhotoEntity) {
+        _activeLightboxPhotoId.value = null
+        _editingPhoto.value = null
+        _preselectedStudioPhotoId.value = photo.id
+        _currentTab.value = GalleryTab.STUDIO
+    }
+
+    fun consumePreselectedStudioPhoto() {
+        _preselectedStudioPhotoId.value = null
+    }
+
+    fun combineScreenshots(
+        selectedPhotos: List<PhotoEntity>,
+        config: com.example.ui.studio.StitchConfig
+    ) {
+        if (selectedPhotos.size < 2) {
+            postMessage("Select at least 2 screenshots to combine")
+            return
+        }
+        if (_isCombiningScreenshots.value) return
+        viewModelScope.launch {
+            _isCombiningScreenshots.value = true
+            try {
+                val saved = repository.combineScreenshots(
+                    selectedPhotos = selectedPhotos,
+                    config = config
+                )
+                if (saved != null) {
+                    postMessage("Saved combined copy (${saved.width}×${saved.height}) to Combined Screenshots")
+                } else {
+                    postMessage("Could not combine selected screenshots")
+                }
+            } finally {
+                _isCombiningScreenshots.value = false
             }
         }
     }
@@ -1256,6 +1437,27 @@ class GalleryViewModel(
         }
     }
 
+    fun renameAlbum(oldName: String, newName: String) {
+        viewModelScope.launch {
+            if (repository.renameCustomAlbum(oldName, newName)) {
+                if (_filterState.value.selectedAlbumName.equals(oldName, ignoreCase = true)) {
+                    _filterState.update { it.copy(selectedAlbumName = newName.trim()) }
+                }
+                postMessage("Renamed album to '${newName.trim()}'")
+            }
+        }
+    }
+
+    fun deleteAlbumPreservingPhotos(albumName: String) {
+        viewModelScope.launch {
+            repository.deleteCustomAlbumPreservingPhotos(albumName)
+            if (_filterState.value.selectedAlbumName.equals(albumName, ignoreCase = true)) {
+                _filterState.update { it.copy(selectedAlbumName = null) }
+            }
+            postMessage("Deleted album '$albumName' (original photos kept in Camera Roll)")
+        }
+    }
+
     fun importDevicePhotos(uris: List<Uri>) {
         if (uris.isEmpty()) return
         val targetAlbum = _filterState.value.selectedAlbumName ?: "Camera Roll"
@@ -1521,11 +1723,16 @@ class GalleryViewModel(
     }
 
     fun attemptUnlockVault(enteredPin: String): Boolean {
-        return if (enteredPin == _vaultPin.value) {
+        val valid = VaultSecurityManager.verifyPin(appContext, enteredPin)
+        if (valid) {
             _isVaultUnlocked.value = true
-            true
-        } else {
-            false
+        }
+        return valid
+    }
+
+    fun quickUnlockVault() {
+        if (_vaultBiometricEnabled.value) {
+            _isVaultUnlocked.value = true
         }
     }
 
@@ -1534,10 +1741,9 @@ class GalleryViewModel(
     }
 
     fun updateVaultPin(newPin: String) {
-        if (newPin.length == 4 && newPin.all { it.isDigit() }) {
-            _vaultPin.value = newPin
-            prefs.edit().putString("vault_pin", newPin).apply()
-            postMessage("Updated Private Vault 4-digit PIN")
+        if (VaultSecurityManager.updatePin(appContext, newPin)) {
+            _hasCustomVaultPin.value = true
+            postMessage("Updated Private Vault 4-digit PIN (secured locally)")
         }
     }
 

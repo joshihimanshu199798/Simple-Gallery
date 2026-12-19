@@ -2,6 +2,8 @@
     <string name="app_name">Simple Gallery</string>
     <string name="tab_timeline">Timeline</string>
     <string name="tab_albums">Albums</string>
+    <string name="tab_memories">Memories</string>
+    <string name="tab_studio">Studio</string>
     <string name="tab_favorites">Favorites</string>
     <string name="tab_vault">Vault</string>
     <string name="tab_trash">Trash</string>

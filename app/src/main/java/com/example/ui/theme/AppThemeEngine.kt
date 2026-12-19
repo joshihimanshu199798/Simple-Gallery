@@ -2,6 +2,32 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
+data class AccentSwatch(
+    val id: String,
+    val label: String,
+    val lightAccent: Color,
+    val darkAccent: Color
+)
+
+object AccentPaletteCatalog {
+    val swatches: List<AccentSwatch> = listOf(
+        AccentSwatch("electric_violet", "Electric Violet", Color(0xFF6C4EFF), Color(0xFF8B72FF)),
+        AccentSwatch("lavender", "Soft Lavender", Color(0xFF7E5BEF), Color(0xFFB7A4FF)),
+        AccentSwatch("cobalt", "Cobalt", Color(0xFF2563EB), Color(0xFF60A5FA)),
+        AccentSwatch("sage", "Sage", Color(0xFF2E6F4E), Color(0xFF4ADE80)),
+        AccentSwatch("terracotta", "Terracotta", Color(0xFFC84B28), Color(0xFFE57A5C)),
+        AccentSwatch("rose", "Rose", Color(0xFFBE185D), Color(0xFFFB7185))
+    )
+
+    fun findById(id: String?): AccentSwatch? = swatches.firstOrNull { it.id == id }
+}
+
 enum class GalleryLayoutStyle(
     val displayName: String,
     val tagLabel: String,
@@ -50,6 +76,53 @@ data class CompleteUiThemeSpec(
 object AppThemeCatalog {
 
     val allThemes: List<CompleteUiThemeSpec> = listOf(
+        // ==================== AURORA FLAGSHIP THEMES ====================
+        CompleteUiThemeSpec(
+            id = "aurora_light",
+            name = "Aurora Ivory (Light)",
+            shortBadge = "AURORA",
+            isLight = true,
+            layoutStyle = GalleryLayoutStyle.SWISS_STUDIO_GRID,
+            background = Color(0xFFFAF8F5),
+            backgroundSecondary = Color(0xFFF0EDE8),
+            surface = Color(0xFFFFFFFF),
+            surfaceVariant = Color(0xFFF0EDE8),
+            primaryAccent = Color(0xFF6C4EFF),
+            onPrimaryAccent = Color(0xFFFFFFFF),
+            secondaryAccent = Color(0xFF9D88FF),
+            onSecondaryAccent = Color(0xFFFFFFFF),
+            tertiaryAccent = Color(0xFF4F46E5),
+            textPrimary = Color(0xFF1B1B20),
+            textSecondary = Color(0xFF676670),
+            borderStroke = Color(0xFFE4E0D8),
+            topStripBackground = Color(0xFFFFFFFF),
+            topStripText = Color(0xFF6C4EFF),
+            captionOverlayBackground = Color(0xD91B1B20),
+            dockBackground = Color(0xFFFFFFFF)
+        ),
+        CompleteUiThemeSpec(
+            id = "aurora_dark",
+            name = "Aurora Charcoal (Dark)",
+            shortBadge = "AURORA",
+            isLight = false,
+            layoutStyle = GalleryLayoutStyle.SWISS_STUDIO_GRID,
+            background = Color(0xFF0F0F12),
+            backgroundSecondary = Color(0xFF16161B),
+            surface = Color(0xFF18181D),
+            surfaceVariant = Color(0xFF222229),
+            primaryAccent = Color(0xFF8B72FF),
+            onPrimaryAccent = Color(0xFFFFFFFF),
+            secondaryAccent = Color(0xFFB7A4FF),
+            onSecondaryAccent = Color(0xFF161224),
+            tertiaryAccent = Color(0xFF7C66E6),
+            textPrimary = Color(0xFFF5F3F0),
+            textSecondary = Color(0xFF9B9AA5),
+            borderStroke = Color(0xFF2C2C35),
+            topStripBackground = Color(0xFF18181D),
+            topStripText = Color(0xFFB7A4FF),
+            captionOverlayBackground = Color(0xE00F0F12),
+            dockBackground = Color(0xFF18181D)
+        ),
         // ==================== 6 LIGHT / DAYLIGHT STUDIO THEMES ====================
         CompleteUiThemeSpec(
             id = "warm_editorial_light",
@@ -332,7 +405,10 @@ object AppThemeCatalog {
     )
 
     val defaultDarkTheme: CompleteUiThemeSpec =
-        allThemes.first { it.id == "oled_pitch_black_dark" }
+        allThemes.first { it.id == "aurora_dark" }
+
+    val defaultLightTheme: CompleteUiThemeSpec =
+        allThemes.first { it.id == "aurora_light" }
 
     val lightThemes: List<CompleteUiThemeSpec> = allThemes.filter { it.isLight }
     val darkThemes: List<CompleteUiThemeSpec> = allThemes.filter { !it.isLight }

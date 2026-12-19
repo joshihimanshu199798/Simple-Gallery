@@ -95,6 +95,39 @@ class GalleryRepository(
         )
     }.flowOn(Dispatchers.Default)
 
+    val smartAlbumsSummaryFlow: Flow<List<AlbumSummary>> = visiblePhotosFlow.map { photos ->
+        val nowMs = System.currentTimeMillis()
+        val sevenDaysAgo = nowMs - 7L * 86_400_000L
+        val largeThresholdBytes = 5L * 1024L * 1024L
+
+        fun buildSmart(name: String, desc: String, items: List<PhotoEntity>): AlbumSummary? {
+            if (items.isEmpty()) return null
+            val latest = items.maxByOrNull { it.dateTaken }
+            return AlbumSummary(
+                name = name,
+                description = desc,
+                photoCount = items.size,
+                coverFilePath = latest?.filePath,
+                totalBytes = items.sumOf { it.sizeBytes },
+                latestTimestamp = latest?.dateTaken ?: 0L
+            )
+        }
+
+        listOfNotNull(
+            buildSmart("Favorites", "Starred moments across your library", photos.filter { it.isFavorite }),
+            buildSmart("Recently Added", "Captured or imported in the last 7 days", photos.filter { it.dateTaken >= sevenDaysAgo }),
+            buildSmart("Camera", "Shots from your device camera", photos.filter { it.matchesCategory("Camera") }),
+            buildSmart("Screenshots", "Saved screen captures", photos.filter { it.isScreenshot() }),
+            buildSmart("Videos", "Recorded clips and videos", photos.filter { it.isVideo || it.mimeType.startsWith("video/", ignoreCase = true) }),
+            buildSmart("Downloads", "Files saved to Downloads", photos.filter { it.albumName.contains("Download", ignoreCase = true) || it.filePath.contains("/Download", ignoreCase = true) }),
+            buildSmart("WhatsApp Images", "Images received on WhatsApp", photos.filter { !it.isVideo && (it.albumName.contains("WhatsApp", ignoreCase = true) || it.filePath.contains("WhatsApp", ignoreCase = true)) }),
+            buildSmart("WhatsApp Videos", "Videos received on WhatsApp", photos.filter { it.isVideo && (it.albumName.contains("WhatsApp", ignoreCase = true) || it.filePath.contains("WhatsApp", ignoreCase = true)) }),
+            buildSmart("Instagram", "Saved or posted Instagram media", photos.filter { it.albumName.contains("Instagram", ignoreCase = true) || it.filePath.contains("Instagram", ignoreCase = true) }),
+            buildSmart("Large Files", "Items 5 MB or larger", photos.filter { it.sizeBytes >= largeThresholdBytes }),
+            buildSmart("Edited Photos", "Darkroom edits, crops & framed prints", photos.filter { it.matchesCategory("Edited") })
+        )
+    }.flowOn(Dispatchers.Default)
+
     private fun defaultAlbumDescription(name: String): String = when (name) {
         "Family" -> "Warm gatherings, park strolls & candid family portraits"
         "Travel" -> "Ocean bays, coastal horizons & destination journeys"
@@ -707,6 +740,40 @@ class GalleryRepository(
                 )
             )
         }
+    }
+
+    suspend fun renameCustomAlbum(oldName: String, newName: String): Boolean = withContext(Dispatchers.IO) {
+        val cleanNew = newName.trim()
+        if (cleanNew.isEmpty() || oldName == cleanNew) return@withContext false
+        photoDao.insertCustomAlbum(
+            CustomAlbumEntity(
+                name = cleanNew,
+                description = defaultAlbumDescription(cleanNew)
+            )
+        )
+        val matchingIds = photoDao.getVisiblePhotosOnce()
+            .filter { it.albumName.equals(oldName, ignoreCase = true) }
+            .map { it.id }
+        if (matchingIds.isNotEmpty()) {
+            photoDao.movePhotosToAlbum(matchingIds, cleanNew)
+        }
+        photoDao.deleteCustomAlbum(oldName)
+        true
+    }
+
+    /**
+     * Deletes a custom album entry without deleting the underlying original photos.
+     * Any photos assigned to that album remain safe in "Camera Roll".
+     */
+    suspend fun deleteCustomAlbumPreservingPhotos(albumName: String) = withContext(Dispatchers.IO) {
+        val matchingIds = photoDao.getVisiblePhotosOnce()
+            .filter { it.albumName.equals(albumName, ignoreCase = true) }
+            .map { it.id }
+        if (matchingIds.isNotEmpty()) {
+            photoDao.insertCustomAlbum(CustomAlbumEntity("Camera Roll", defaultAlbumDescription("Camera Roll")))
+            photoDao.movePhotosToAlbum(matchingIds, "Camera Roll")
+        }
+        photoDao.deleteCustomAlbum(albumName)
     }
 
     suspend fun saveMemoryEntry(memory: MemoryEntryEntity): Long {
@@ -1499,6 +1566,44 @@ class GalleryRepository(
             sizeBytes = targetFile.length(),
             width = 2048,
             height = 2048
+        )
+        val id = photoDao.insertPhoto(entity)
+        entity.copy(id = id)
+    }
+
+    suspend fun combineScreenshots(
+        selectedPhotos: List<PhotoEntity>,
+        config: com.example.ui.studio.StitchConfig
+    ): PhotoEntity? = withContext(Dispatchers.IO) {
+        if (selectedPhotos.size < 2) return@withContext null
+        val galleryDir = PhotoImageProcessor.getGalleryDirectory(context)
+        val timestamp = System.currentTimeMillis()
+        val targetFile = File(galleryDir, "COMBINED_SCREENSHOT_${timestamp}.jpg")
+        val exportResult = com.example.ui.studio.ScreenshotStitchEngine.exportCombinedImage(
+            context = context,
+            photoPaths = selectedPhotos.map { it.filePath },
+            targetFile = targetFile,
+            config = config
+        ) ?: return@withContext null
+
+        photoDao.insertCustomAlbum(
+            CustomAlbumEntity("Combined Screenshots", "Stitched & combined screenshots")
+        )
+        val layoutTag = when (config.layoutMode) {
+            com.example.ui.studio.StitchLayoutMode.VERTICAL -> "Vertical"
+            com.example.ui.studio.StitchLayoutMode.HORIZONTAL -> "Horizontal"
+            com.example.ui.studio.StitchLayoutMode.GRID -> "Grid"
+        }
+        val entity = PhotoEntity(
+            title = "Combined ${selectedPhotos.size} Shots ($layoutTag)",
+            filePath = exportResult.file.absolutePath,
+            albumName = "Combined Screenshots",
+            tags = "Screenshots,Combined,$layoutTag,Studio",
+            mimeType = "image/jpeg",
+            dateTaken = timestamp,
+            sizeBytes = exportResult.file.length(),
+            width = exportResult.width,
+            height = exportResult.height
         )
         val id = photoDao.insertPhoto(entity)
         entity.copy(id = id)

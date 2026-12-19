@@ -278,8 +278,12 @@ fun RichSearchOverlay(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (person.avatarPhotoPath.isNotEmpty()) {
+                                                val avatarCtx = androidx.compose.ui.platform.LocalContext.current
+                                                val avatarReq = remember(person.id, person.avatarPhotoPath) {
+                                                    PhotoImageProcessor.buildThumbnailRequest(avatarCtx, person.avatarPhotoPath, 160, 160)
+                                                }
                                                 AsyncImage(
-                                                    model = PhotoImageProcessor.resolveCoilModel(person.avatarPhotoPath),
+                                                    model = avatarReq,
                                                     contentDescription = person.displayTitle,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
@@ -393,8 +397,12 @@ fun RichSearchOverlay(
                             .border(0.5.dp, activeTheme.borderStroke, RoundedCornerShape(12.dp))
                             .clickable { onPhotoClick(photo) }
                     ) {
+                        val searchCtx = androidx.compose.ui.platform.LocalContext.current
+                        val searchThumbReq = remember(photo.id, photo.filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(searchCtx, photo.filePath, 220, 220)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(photo.filePath),
+                            model = searchThumbReq,
                             contentDescription = photo.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -502,8 +510,12 @@ fun PeopleDirectoryScreen(
                                     .background(activeTheme.surfaceVariant),
                                 contentAlignment = Alignment.Center
                             ) {
+                                val dirCtx = androidx.compose.ui.platform.LocalContext.current
+                                val dirAvatarReq = remember(person.id, person.avatarPhotoPath) {
+                                    PhotoImageProcessor.buildThumbnailRequest(dirCtx, person.avatarPhotoPath, 220, 220)
+                                }
                                 AsyncImage(
-                                    model = PhotoImageProcessor.resolveCoilModel(person.avatarPhotoPath),
+                                    model = dirAvatarReq,
                                     contentDescription = person.displayTitle,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -632,8 +644,12 @@ fun PersonDetailScreen(
                                     .background(activeTheme.surfaceVariant),
                                 contentAlignment = Alignment.Center
                             ) {
+                                val detailAvatarCtx = androidx.compose.ui.platform.LocalContext.current
+                                val detailAvatarReq = remember(person.id, person.avatarPhotoPath) {
+                                    PhotoImageProcessor.buildThumbnailRequest(detailAvatarCtx, person.avatarPhotoPath, 220, 220)
+                                }
                                 AsyncImage(
-                                    model = PhotoImageProcessor.resolveCoilModel(person.avatarPhotoPath),
+                                    model = detailAvatarReq,
                                     contentDescription = person.displayTitle,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -698,8 +714,12 @@ fun PersonDetailScreen(
                             .clickable { onPhotoClick(photo) }
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            val personPhotoCtx = androidx.compose.ui.platform.LocalContext.current
+                            val personPhotoReq = remember(photo.id, photo.filePath) {
+                                PhotoImageProcessor.buildThumbnailRequest(personPhotoCtx, photo.filePath, 220, 220)
+                            }
                             AsyncImage(
-                                model = PhotoImageProcessor.resolveCoilModel(photo.filePath),
+                                model = personPhotoReq,
                                 contentDescription = photo.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -787,8 +807,12 @@ fun PersonDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    val mergeCtx = androidx.compose.ui.platform.LocalContext.current
+                                    val mergeAvatarReq = remember(target.id, target.avatarPhotoPath) {
+                                        PhotoImageProcessor.buildThumbnailRequest(mergeCtx, target.avatarPhotoPath, 160, 160)
+                                    }
                                     AsyncImage(
-                                        model = PhotoImageProcessor.resolveCoilModel(target.avatarPhotoPath),
+                                        model = mergeAvatarReq,
                                         contentDescription = target.displayTitle,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
@@ -1065,8 +1089,12 @@ fun GrowthTimelineScreen(
                                         .clip(CircleShape)
                                         .border(3.dp, activeTheme.primaryAccent, CircleShape)
                                 ) {
+                                    val growthAvatarCtx = androidx.compose.ui.platform.LocalContext.current
+                                    val growthAvatarReq = remember(person.id, person.avatarPhotoPath) {
+                                        PhotoImageProcessor.buildThumbnailRequest(growthAvatarCtx, person.avatarPhotoPath, 160, 160)
+                                    }
                                     AsyncImage(
-                                        model = PhotoImageProcessor.resolveCoilModel(person.avatarPhotoPath),
+                                        model = growthAvatarReq,
                                         contentDescription = person.displayTitle,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -1186,8 +1214,12 @@ fun GrowthTimelineScreen(
                                                 .fillMaxWidth()
                                                 .height(190.dp)
                                         ) {
+                                            val chapterCtx = androidx.compose.ui.platform.LocalContext.current
+                                            val chapterReq = remember(photo.id, photo.filePath) {
+                                                PhotoImageProcessor.buildPreviewRequest(chapterCtx, photo.filePath, 960)
+                                            }
                                             AsyncImage(
-                                                model = PhotoImageProcessor.resolveCoilModel(photo.filePath),
+                                                model = chapterReq,
                                                 contentDescription = photo.title,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
@@ -1389,8 +1421,12 @@ private fun GrowthReelModal(
                 contentAlignment = Alignment.Center
             ) {
                 Crossfade(targetState = currentPhoto, animationSpec = tween(550), label = "reel_crossfade") { photo ->
+                    val reelCtx = androidx.compose.ui.platform.LocalContext.current
+                    val reelReq = remember(photo.id, photo.filePath) {
+                        PhotoImageProcessor.buildPreviewRequest(reelCtx, photo.filePath, 1280)
+                    }
                     AsyncImage(
-                        model = PhotoImageProcessor.resolveCoilModel(photo.filePath),
+                        model = reelReq,
                         contentDescription = photo.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1438,8 +1474,12 @@ private fun GrowthReelModal(
                             .border(if (active) 2.5.dp else 1.dp, if (active) activeTheme.primaryAccent else Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                             .clickable { index = i }
                     ) {
+                        val reelThumbCtx = androidx.compose.ui.platform.LocalContext.current
+                        val reelThumbReq = remember(photos[i].id, photos[i].filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(reelThumbCtx, photos[i].filePath, 160, 160)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(photos[i].filePath),
+                            model = reelThumbReq,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1541,8 +1581,12 @@ private fun ThenNowCompareModal(
                             .border(if (selected) 2.5.dp else 1.dp, if (selected) activeTheme.secondaryAccent else activeTheme.borderStroke, RoundedCornerShape(10.dp))
                             .clickable { thenIdx = i }
                     ) {
+                        val thenThumbCtx = androidx.compose.ui.platform.LocalContext.current
+                        val thenThumbReq = remember(photos[i].id, photos[i].filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(thenThumbCtx, photos[i].filePath, 160, 160)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(photos[i].filePath),
+                            model = thenThumbReq,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1566,8 +1610,12 @@ private fun ThenNowCompareModal(
                             .border(if (selected) 2.5.dp else 1.dp, if (selected) activeTheme.primaryAccent else activeTheme.borderStroke, RoundedCornerShape(10.dp))
                             .clickable { nowIdx = i }
                     ) {
+                        val nowThumbCtx = androidx.compose.ui.platform.LocalContext.current
+                        val nowThumbReq = remember(photos[i].id, photos[i].filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(nowThumbCtx, photos[i].filePath, 160, 160)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(photos[i].filePath),
+                            model = nowThumbReq,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1596,8 +1644,12 @@ private fun CompareAgeSlotCard(
             .border(1.5.dp, accentColor, RoundedCornerShape(20.dp))
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val slotCtx = androidx.compose.ui.platform.LocalContext.current
+            val slotReq = remember(photo.id, photo.filePath) {
+                PhotoImageProcessor.buildPreviewRequest(slotCtx, photo.filePath, 960)
+            }
             AsyncImage(
-                model = PhotoImageProcessor.resolveCoilModel(photo.filePath),
+                model = slotReq,
                 contentDescription = photo.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

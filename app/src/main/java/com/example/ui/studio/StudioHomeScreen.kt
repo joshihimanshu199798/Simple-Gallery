@@ -129,6 +129,7 @@ fun StudioHomeScreen(
     onSelectPhoto: (PhotoEntity) -> Unit = {},
     onLaunchEditor: (photo: PhotoEntity?, initialTab: EditorToolTab) -> Unit,
     onLaunchCollage: () -> Unit,
+    onLaunchCombineScreenshots: () -> Unit = {},
     onLaunchCompression: (photo: PhotoEntity?) -> Unit,
     onLaunchBatch: (mode: BatchActionMode) -> Unit = {},
     onLaunchRawEditor: (photo: PhotoEntity?) -> Unit,
@@ -175,14 +176,7 @@ fun StudioHomeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        DarkGraphiteBackground,
-                        LocalCompleteUiTheme.current.backgroundSecondary
-                    )
-                )
-            )
+            .background(DarkGraphiteBackground)
             .verticalScroll(scrollState)
             .navigationBarsPadding()
             .padding(bottom = 148.dp)
@@ -200,11 +194,11 @@ fun StudioHomeScreen(
         Card(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = DarkGraphiteCard),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .border(1.dp, NeonGreenAccent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                .border(1.dp, DarkGraphiteBorder, RoundedCornerShape(18.dp))
                 .testTag("studio_active_photo_card")
         ) {
             Column(
@@ -672,7 +666,7 @@ fun StudioHomeScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // 5. Section: Storage & Format Utilities
+        // 5. Section: Storage & Format Utilities (Smart Compression, Batch Resize, Format Converter, Duplicate Cleaner + Combine Screenshots)
         StudioSectionTitle(title = "Storage & Format Utilities", icon = Icons.Default.Compress)
         Column(
             modifier = Modifier
@@ -715,6 +709,15 @@ fun StudioHomeScreen(
                 icon = Icons.Default.PieChart,
                 testTag = "studio_storage_analysis",
                 onClick = onLaunchStorageAnalysis
+            )
+            StudioAiToolRow(
+                title = "Combine Screenshots",
+                subtitle = "Stitch multiple screenshots vertically, horizontally, or in a grid",
+                badge = "STITCH",
+                isOnline = false,
+                icon = Icons.Default.Layers,
+                testTag = "studio_card_combine_screenshots",
+                onClick = onLaunchCombineScreenshots
             )
         }
 

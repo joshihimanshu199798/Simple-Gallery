@@ -108,7 +108,7 @@ fun ToolsHubScreen(
     vaultPhotos: List<PhotoEntity>,
     trashedPhotos: List<PhotoEntity>,
     isVaultUnlocked: Boolean,
-    vaultPinHint: String,
+    hasCustomVaultPin: Boolean = false,
     onAttemptUnlockVault: (String) -> Boolean,
     onLockVault: () -> Unit,
     onChangeVaultPin: (String) -> Unit,
@@ -368,7 +368,7 @@ fun ToolsHubScreen(
                 3 -> {
                     VaultScreen(
                         isUnlocked = isVaultUnlocked,
-                        currentPinHint = vaultPinHint,
+                        hasCustomPin = hasCustomVaultPin,
                         vaultPhotos = vaultPhotos,
                         onAttemptUnlock = onAttemptUnlockVault,
                         onLockVault = onLockVault,
@@ -1018,8 +1018,15 @@ private fun StorageAndDuplicateAnalyzerSection(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val burstCtx = androidx.compose.ui.platform.LocalContext.current
+                                val firstThumbReq = remember(first.id, first.filePath) {
+                                    PhotoImageProcessor.buildThumbnailRequest(burstCtx, first.filePath, 160, 160)
+                                }
+                                val secondThumbReq = remember(second.id, second.filePath) {
+                                    PhotoImageProcessor.buildThumbnailRequest(burstCtx, second.filePath, 160, 160)
+                                }
                                 AsyncImage(
-                                    model = PhotoImageProcessor.resolveCoilModel(first.filePath),
+                                    model = firstThumbReq,
                                     contentDescription = first.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -1028,7 +1035,7 @@ private fun StorageAndDuplicateAnalyzerSection(
                                         .clickable { onOpenLightbox(first) }
                                 )
                                 AsyncImage(
-                                    model = PhotoImageProcessor.resolveCoilModel(second.filePath),
+                                    model = secondThumbReq,
                                     contentDescription = second.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -1245,8 +1252,12 @@ fun BentoCollageMakerSheet(
                                 }
                             }
                     ) {
+                        val pickThumbCtx = androidx.compose.ui.platform.LocalContext.current
+                        val pickThumbReq = remember(item.id, item.filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(pickThumbCtx, item.filePath, 160, 160)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(item.filePath),
+                            model = pickThumbReq,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1350,8 +1361,12 @@ fun WatermarkStudioSheet(
                     .clip(RoundedCornerShape(18.dp))
                     .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(18.dp))
             ) {
+                val wmPreviewCtx = androidx.compose.ui.platform.LocalContext.current
+                val wmPreviewReq = remember(targetPhoto.id, targetPhoto.filePath) {
+                    PhotoImageProcessor.buildPreviewRequest(wmPreviewCtx, targetPhoto.filePath, 1080)
+                }
                 AsyncImage(
-                    model = PhotoImageProcessor.resolveCoilModel(targetPhoto.filePath),
+                    model = wmPreviewReq,
                     contentDescription = targetPhoto.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1430,8 +1445,12 @@ fun WatermarkStudioSheet(
                                 targetPhoto = item
                             }
                     ) {
+                        val wmThumbCtx = androidx.compose.ui.platform.LocalContext.current
+                        val wmThumbReq = remember(item.id, item.filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(wmThumbCtx, item.filePath, 160, 160)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(item.filePath),
+                            model = wmThumbReq,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1535,72 +1554,47 @@ fun PhotoCompareBottomSheet(
             }
 
             if (!isSideBySide) {
-                // Interactive Split-Curtain Comparison Canvas
-                Box(
+                // Smooth, touch-captured interactive Split-Curtain Comparison Canvas
+                val compareContext = androidx.compose.ui.platform.LocalContext.current
+                val leftPreviewReq = remember(leftPhoto.id, leftPhoto.filePath) {
+                    PhotoImageProcessor.buildPreviewRequest(compareContext, leftPhoto.filePath, 1200)
+                }
+                val rightPreviewReq = remember(rightPhoto.id, rightPhoto.filePath) {
+                    PhotoImageProcessor.buildPreviewRequest(compareContext, rightPhoto.filePath, 1200)
+                }
+                com.example.ui.components.SplitComparisonSlider(
+                    splitFraction = splitFraction,
+                    onSplitFractionChange = { splitFraction = it },
+                    leftLabel = "A: ${leftPhoto.title.take(16)}",
+                    rightLabel = "B: ${rightPhoto.title.take(16)}",
+                    accentColor = activeTheme.primaryAccent,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(230.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .border(1.5.dp, activeTheme.borderStroke, RoundedCornerShape(20.dp))
-                ) {
-                    // Bottom layer: Right Photo (B)
-                    AsyncImage(
-                        model = PhotoImageProcessor.resolveCoilModel(rightPhoto.filePath),
-                        contentDescription = rightPhoto.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    // Top clipped layer: Left Photo (A)
-                    AsyncImage(
-                        model = PhotoImageProcessor.resolveCoilModel(leftPhoto.filePath),
-                        contentDescription = leftPhoto.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .drawWithContent {
-                                clipRect(right = size.width * splitFraction) {
-                                    this@drawWithContent.drawContent()
-                                }
-                            }
-                    )
-
-                    // Badges for A & B
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.Black.copy(alpha = 0.7f),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            text = "A: ${leftPhoto.title.take(18)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        .border(1.5.dp, activeTheme.borderStroke, RoundedCornerShape(20.dp)),
+                    leftContent = {
+                        AsyncImage(
+                            model = leftPreviewReq,
+                            contentDescription = leftPhoto.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
+                    rightContent = {
+                        AsyncImage(
+                            model = rightPreviewReq,
+                            contentDescription = rightPhoto.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = activeTheme.primaryAccent,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            text = "B: ${rightPhoto.title.take(18)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = activeTheme.onPrimaryAccent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
+                )
 
                 com.example.ui.studio.PremiumStudioSlider(
                     value = splitFraction,
-                    onValueChange = { splitFraction = it },
-                    valueRange = 0.05f..0.95f,
+                    onValueChange = { splitFraction = it.coerceIn(0f, 1f) },
+                    valueRange = 0f..1f,
                     label = "Split Curtain Position",
                     valueText = "${(splitFraction * 100).toInt()}%"
                 )
@@ -1612,9 +1606,16 @@ fun PhotoCompareBottomSheet(
                         .height(200.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val sideCtx = androidx.compose.ui.platform.LocalContext.current
+                    val leftSideReq = remember(leftPhoto.id, leftPhoto.filePath) {
+                        PhotoImageProcessor.buildPreviewRequest(sideCtx, leftPhoto.filePath, 960)
+                    }
+                    val rightSideReq = remember(rightPhoto.id, rightPhoto.filePath) {
+                        PhotoImageProcessor.buildPreviewRequest(sideCtx, rightPhoto.filePath, 960)
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(leftPhoto.filePath),
+                            model = leftSideReq,
                             contentDescription = leftPhoto.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -1637,7 +1638,7 @@ fun PhotoCompareBottomSheet(
 
                     Column(modifier = Modifier.weight(1f)) {
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(rightPhoto.filePath),
+                            model = rightSideReq,
                             contentDescription = rightPhoto.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -1708,8 +1709,12 @@ fun PhotoCompareBottomSheet(
                                 if (pickingForRight) rightPhoto = item else leftPhoto = item
                             }
                     ) {
+                        val cmpThumbCtx = androidx.compose.ui.platform.LocalContext.current
+                        val cmpThumbReq = remember(item.id, item.filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(cmpThumbCtx, item.filePath, 160, 160)
+                        }
                         AsyncImage(
-                            model = PhotoImageProcessor.resolveCoilModel(item.filePath),
+                            model = cmpThumbReq,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()

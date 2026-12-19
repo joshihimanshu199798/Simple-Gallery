@@ -13,8 +13,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -454,7 +457,9 @@ fun DarkroomBeforeAfterCanvas(
                 ContentScale.Fit
             }
 
-            // Interactive Photo Stage with Before/After Split Mask
+            val latestOnSplitChange by rememberUpdatedState(onSplitPositionChange)
+
+            // Interactive Photo Stage with Before/After Split Mask (unified pointer capture, never freezes at 50%)
             Box(
                 modifier = Modifier
                     .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
@@ -462,35 +467,51 @@ fun DarkroomBeforeAfterCanvas(
                     .background(DarkroomCanvasBackground)
                     .onSizeChanged { imageStageSize = it }
                     .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
+                        var lastTapTimeMs = 0L
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            val activePointerId = down.id
+                            val now = System.currentTimeMillis()
+                            if (now - lastTapTimeMs < 280L) {
+                                lastTapTimeMs = 0L
+                                down.consume()
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onSplitPositionChange(0.5f)
+                                latestOnSplitChange(0.5f)
+                                return@awaitEachGesture
                             }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                isDraggingSplit = true
-                            },
-                            onDragEnd = {
-                                isDraggingSplit = false
-                            },
-                            onDragCancel = {
-                                isDraggingSplit = false
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                val w = imageStageSize.width.toFloat().coerceAtLeast(1f)
-                                val prev = splitPosition
-                                val next = (prev + dragAmount / w).coerceIn(0.05f, 0.95f)
-                                if ((prev < 0.5f && next >= 0.5f) || (prev > 0.5f && next <= 0.5f)) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            lastTapTimeMs = now
+
+                            val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                            val startFraction = (down.position.x / widthPx).coerceIn(0f, 1f)
+                            down.consume()
+                            isDraggingSplit = true
+                            latestOnSplitChange(startFraction)
+                            var prev = startFraction
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == activePointerId } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    change.consume()
+                                    val currentWidth = size.width.toFloat().coerceAtLeast(1f)
+                                    val next = (change.position.x / currentWidth).coerceIn(0f, 1f)
+                                    if ((prev < 0.5f && next >= 0.5f) || (prev > 0.5f && next <= 0.5f)) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    prev = next
+                                    latestOnSplitChange(next)
                                 }
-                                onSplitPositionChange(next)
+                            } finally {
+                                isDraggingSplit = false
                             }
-                        )
+                        }
                     }
                     .testTag("darkroom_before_after_stage")
             ) {

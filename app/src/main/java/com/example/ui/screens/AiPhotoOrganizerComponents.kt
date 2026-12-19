@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -613,8 +614,12 @@ fun AiSmartOrganizerHubSection(
                                     .clickable { onAnalyzeSinglePhoto(photo) }
                             ) {
                                 Box(modifier = Modifier.size(96.dp)) {
+                                    val aiThumbCtx = LocalContext.current
+                                    val aiThumbReq = remember(photo.id, photo.filePath) {
+                                        PhotoImageProcessor.buildThumbnailRequest(aiThumbCtx, photo.filePath, 160, 160)
+                                    }
                                     AsyncImage(
-                                        model = PhotoImageProcessor.resolveCoilModel(photo.filePath),
+                                        model = aiThumbReq,
                                         contentDescription = photo.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
@@ -681,8 +686,12 @@ fun AiSmartOrganizerHubSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (matchedPhoto != null) {
+                            val resThumbCtx = LocalContext.current
+                            val resThumbReq = remember(matchedPhoto.id, matchedPhoto.filePath) {
+                                PhotoImageProcessor.buildThumbnailRequest(resThumbCtx, matchedPhoto.filePath, 160, 160)
+                            }
                             AsyncImage(
-                                model = PhotoImageProcessor.resolveCoilModel(matchedPhoto.filePath),
+                                model = resThumbReq,
                                 contentDescription = result.photoTitle,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier

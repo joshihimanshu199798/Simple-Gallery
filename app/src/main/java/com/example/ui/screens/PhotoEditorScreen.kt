@@ -337,7 +337,7 @@ fun PhotoEditorScreen(
 
                 // Interactive Crop Frame Overlay (Always active on Tab 2 or when custom crop is active)
                 if ((selectedTab == 2 || isCustomCropped) && !showOriginalCompare) {
-                    val accentGold = Color(0xFFF5B400)
+                    val accentGold = MaterialTheme.colorScheme.primary
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
@@ -463,7 +463,7 @@ fun PhotoEditorScreen(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = Color(0xFFF5B400),
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
