@@ -16,10 +16,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -40,7 +40,7 @@ jobs:
           fi
 
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.3.1'
 
@@ -62,7 +62,8 @@ jobs:
           gradle assembleDebug \
             --no-configuration-cache \
             --stacktrace \
-            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=896m -XX:+UseG1GC -Dfile.encoding=UTF-8"
+            -Djava.awt.headless=true \
+            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=896m -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
 
       - name: Verify APK signature and prepare installable file
         run: |
@@ -80,14 +81,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           TAG="latest-apk"
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES="Direct installable Android APK (no zip extraction needed). Tap **SimpleGallery-debug.apk** under Assets to download and open directly on Android. Built from commit \`${SHORT_SHA}\`."
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -fa "$TAG" "$GITHUB_SHA" -m "Simple Gallery Latest APK (${SHORT_SHA})"
+          git push --force origin "refs/tags/${TAG}"
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" SimpleGallery-debug.apk --clobber
-            gh release edit "$TAG" --title "Simple Gallery Latest APK" --notes "$NOTES"
+            gh release edit "$TAG" --title "Simple Gallery Latest APK" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" SimpleGallery-debug.apk --title "Simple Gallery Latest APK" --notes "$NOTES"
+            gh release create "$TAG" SimpleGallery-debug.apk --title "Simple Gallery Latest APK" --notes "$NOTES" --latest --target "$GITHUB_SHA"
           fi
 
       - name: Add direct APK download link to workflow summary
@@ -104,7 +112,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: SimpleGallery-debug-apk
           path: SimpleGallery-debug.apk
