@@ -60,6 +60,11 @@ object StudioImageEngine {
         filterMatrix: FloatArray? = null,
         filterIntensity: Float = 1f,
         skinSmoothing: Float = 0f,
+        whites: Float = 0f, // -100..+100
+        blacks: Float = 0f, // -100..+100
+        vibrance: Float = 0f, // -100..+100
+        clarity: Float = 0f, // 0..100
+        sharpening: Float = 0f, // 0..100
         format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG,
         quality: Int = 94
     ): Boolean = withContext(Dispatchers.IO) {
@@ -143,16 +148,19 @@ object StudioImageEngine {
                 )
             }
 
-            // Saturation
-            if (saturation != 1f) {
-                val satCm = ColorMatrix().apply { setSaturation(saturation) }
+            // Saturation + Vibrance
+            val effectiveSaturation = (saturation + vibrance * 0.0045f).coerceIn(0f, 2.5f)
+            if (effectiveSaturation != 1f) {
+                val satCm = ColorMatrix().apply { setSaturation(effectiveSaturation) }
                 cm.postConcat(satCm)
             }
 
-            // Contrast & Brightness & Exposure
+            // Contrast, Clarity, Brightness, Exposure, Whites & Blacks
             val exposureScale = Math.pow(2.0, exposure.toDouble()).toFloat()
-            val totalScale = contrast * exposureScale
-            val totalOffset = brightness + (highlights * 0.3f) + (shadows * 0.3f) + (1f - contrast) * 128f * 0.5f
+            val clarityBoost = 1f + (clarity / 100f) * 0.16f
+            val totalScale = contrast * exposureScale * clarityBoost
+            val totalOffset = brightness + (highlights * 0.28f) + (shadows * 0.28f) +
+                (whites * 0.22f) + (blacks * 0.22f) + (1f - contrast * clarityBoost) * 128f * 0.5f
 
             cm.postConcat(
                 ColorMatrix(
@@ -175,6 +183,30 @@ object StudioImageEngine {
                 colorFilter = ColorMatrixColorFilter(cm)
             }
             canvas.drawBitmap(transformedBitmap, 0f, 0f, paint)
+
+            // 3b. Real unsharp-mask sharpening pass when requested
+            if (sharpening > 2f) {
+                val sharpAmount = (sharpening / 100f) * 0.85f
+                val sw = (outWidth / 4).coerceAtLeast(8)
+                val sh = (outHeight / 4).coerceAtLeast(8)
+                val tiny = Bitmap.createScaledBitmap(resultBitmap, sw, sh, true)
+                val blurred = Bitmap.createScaledBitmap(tiny, outWidth, outHeight, true)
+                tiny.recycle()
+                val origPx = IntArray(outWidth * outHeight)
+                val blurPx = IntArray(outWidth * outHeight)
+                resultBitmap.getPixels(origPx, 0, outWidth, 0, 0, outWidth, outHeight)
+                blurred.getPixels(blurPx, 0, outWidth, 0, 0, outWidth, outHeight)
+                blurred.recycle()
+                for (idx in origPx.indices) {
+                    val p = origPx[idx]
+                    val bp = blurPx[idx]
+                    val r = (android.graphics.Color.red(p) + (android.graphics.Color.red(p) - android.graphics.Color.red(bp)) * sharpAmount).toInt().coerceIn(0, 255)
+                    val g = (android.graphics.Color.green(p) + (android.graphics.Color.green(p) - android.graphics.Color.green(bp)) * sharpAmount).toInt().coerceIn(0, 255)
+                    val b = (android.graphics.Color.blue(p) + (android.graphics.Color.blue(p) - android.graphics.Color.blue(bp)) * sharpAmount).toInt().coerceIn(0, 255)
+                    origPx[idx] = android.graphics.Color.argb(android.graphics.Color.alpha(p), r, g, b)
+                }
+                resultBitmap.setPixels(origPx, 0, outWidth, 0, 0, outWidth, outHeight)
+            }
 
             // 4. Vignette
             if (vignette > 1f) {

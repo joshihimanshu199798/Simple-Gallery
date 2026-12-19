@@ -65,6 +65,7 @@ class GalleryRepository(
     val milestonesFlow: Flow<List<MilestoneReminderEntity>> = photoDao.observeAllMilestones()
     val visiblePersonsFlow: Flow<List<PersonClusterEntity>> = photoDao.observeVisiblePersons()
     val faceTagsFlow: Flow<List<PhotoFaceTagEntity>> = photoDao.observeAllFaceTags()
+    val creativeProjectsFlow: Flow<List<CreativeProjectEntity>> = photoDao.observeCreativeProjects()
 
     val albumsSummaryFlow: Flow<List<AlbumSummary>> = combine(
         visiblePhotosFlow,
@@ -1889,5 +1890,117 @@ class GalleryRepository(
         }
         ids.size
     }
+
+    // Studio 2.0 Creative Lab Projects persistence & export helpers
+    suspend fun saveCreativeProject(project: CreativeProjectEntity): Long = withContext(Dispatchers.IO) {
+        if (project.id > 0L) {
+            photoDao.updateCreativeProject(project.copy(updatedAt = System.currentTimeMillis()))
+            project.id
+        } else {
+            photoDao.insertCreativeProject(project)
+        }
+    }
+
+    suspend fun renameCreativeProject(id: Long, newTitle: String) = withContext(Dispatchers.IO) {
+        val clean = newTitle.trim()
+        if (clean.isNotEmpty()) {
+            photoDao.renameCreativeProject(id, clean, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun duplicateCreativeProject(project: CreativeProjectEntity): Long = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        photoDao.insertCreativeProject(
+            project.copy(
+                id = 0,
+                title = "${project.title} (Copy)",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun deleteCreativeProject(id: Long) = withContext(Dispatchers.IO) {
+        photoDao.deleteCreativeProjectById(id)
+    }
+
+    suspend fun saveStudioBitmapAndRegisterProject(
+        bitmap: Bitmap,
+        title: String,
+        albumName: String,
+        filePrefix: String,
+        projectType: String,
+        toolName: String,
+        sourcePhotoPath: String,
+        recipeJson: String = "",
+        mimeType: String = "image/jpeg",
+        quality: Int = 94
+    ): Pair<PhotoEntity, Long>? = withContext(Dispatchers.IO) {
+        try {
+            val galleryDir = PhotoImageProcessor.getGalleryDirectory(context)
+            val safeName = title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(48).ifBlank { "creation" }
+            val ext = if (mimeType == "image/png") "png" else if (mimeType == "image/webp") "webp" else "jpg"
+            val targetFile = File(galleryDir, "${filePrefix}_${System.currentTimeMillis()}_${safeName}.$ext")
+            val compressFormat = when (ext) {
+                "png" -> Bitmap.CompressFormat.PNG
+                "webp" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                else -> Bitmap.CompressFormat.JPEG
+            }
+            FileOutputStream(targetFile).use { out ->
+                bitmap.compress(compressFormat, quality, out)
+            }
+            if (!targetFile.exists() || targetFile.length() == 0L) return@withContext null
+
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(targetFile.absolutePath),
+                arrayOf(mimeType),
+                null
+            )
+
+            photoDao.insertCustomAlbum(
+                CustomAlbumEntity(albumName, "Creations exported from Studio 2.0 Creative Lab")
+            )
+            val now = System.currentTimeMillis()
+            val photoEntity = PhotoEntity(
+                title = title,
+                filePath = targetFile.absolutePath,
+                albumName = albumName,
+                dateTaken = now,
+                width = bitmap.width,
+                height = bitmap.height,
+                sizeBytes = targetFile.length(),
+                mimeType = mimeType,
+                cameraModel = "Studio 2.0 • $toolName",
+                appliedFilter = toolName,
+                tags = listOf("Studio", projectType, toolName).distinct().joinToString(",")
+            )
+            val photoId = photoDao.insertPhoto(photoEntity)
+            val savedPhoto = photoEntity.copy(id = photoId)
+
+            val projectId = photoDao.insertCreativeProject(
+                CreativeProjectEntity(
+                    title = title,
+                    type = projectType,
+                    sourcePhotoPath = sourcePhotoPath.ifBlank { savedPhoto.filePath },
+                    outputPhotoPath = savedPhoto.filePath,
+                    recipeJson = recipeJson,
+                    status = CreativeProjectStatuses.EXPORTED,
+                    toolName = toolName,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            savedPhoto to projectId
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
+
 

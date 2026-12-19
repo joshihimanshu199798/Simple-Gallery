@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MemoryEntryEntity::class,
         MilestoneReminderEntity::class,
         PersonClusterEntity::class,
-        PhotoFaceTagEntity::class
+        PhotoFaceTagEntity::class,
+        CreativeProjectEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class GalleryDatabase : RoomDatabase() {
@@ -47,6 +48,40 @@ abstract class GalleryDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration introducing Studio 2.0 Creative Lab project storage
+         * (`creative_projects`) without touching any existing user records, Vault items, or Trash.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `creative_projects` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `sourcePhotoPath` TEXT NOT NULL,
+                        `outputPhotoPath` TEXT NOT NULL,
+                        `recipeJson` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `toolName` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_creative_projects_updatedAt` ON `creative_projects` (`updatedAt`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_creative_projects_type` ON `creative_projects` (`type`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_creative_projects_status` ON `creative_projects` (`status`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): GalleryDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -54,7 +89,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     GalleryDatabase::class.java,
                     "simple_gallery_local.db"
                 )
-                    .addMigrations(MIGRATION_4_5)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()
                 INSTANCE = instance

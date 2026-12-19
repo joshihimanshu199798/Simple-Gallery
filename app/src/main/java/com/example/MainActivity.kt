@@ -292,6 +292,8 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val albumSortOption by viewModel.albumSortOption.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val milestones by viewModel.milestones.collectAsStateWithLifecycle()
+    val creativeProjects by viewModel.creativeProjects.collectAsStateWithLifecycle()
+    val studioSubScreenName by viewModel.studioSubScreenName.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val selectedAccentId by viewModel.selectedAccentId.collectAsStateWithLifecycle()
     val useRoundedThumbnails by viewModel.useRoundedThumbnails.collectAsStateWithLifecycle()
@@ -1169,7 +1171,42 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                     viewModel.startAiOrganizeAllPhotos(onlyUntagged)
                                 },
                                 aiOrganizerUiState = aiOrganizerUiState,
-                                onPhotoClick = { photo -> viewModel.openLightbox(photo) }
+                                onPhotoClick = { photo -> viewModel.openLightbox(photo) },
+                                creativeProjects = creativeProjects,
+                                initialSubScreenName = studioSubScreenName,
+                                onSubScreenChanged = viewModel::setStudioSubScreenName,
+                                cloudAiConsentEnabled = cloudAiConsentEnabled,
+                                onSetCloudAiConsent = { enabled ->
+                                    if (enabled != cloudAiConsentEnabled) {
+                                        viewModel.toggleCloudAiConsent()
+                                    }
+                                },
+                                onSaveCreationBitmap = { bmp, title, album, prefix, type, tool, srcPath, recipe, mime ->
+                                    viewModel.saveStudioCreationBitmap(
+                                        bitmap = bmp,
+                                        title = title,
+                                        albumName = album,
+                                        filePrefix = prefix,
+                                        projectType = type,
+                                        toolName = tool,
+                                        sourcePhotoPath = srcPath,
+                                        recipeJson = recipe,
+                                        mimeType = mime
+                                    )
+                                },
+                                onRecordCreativeProject = { title, type, srcPath, outPath, tool ->
+                                    viewModel.saveCreativeProject(
+                                        title = title,
+                                        type = type,
+                                        sourcePhotoPath = srcPath,
+                                        outputPhotoPath = outPath,
+                                        toolName = tool
+                                    )
+                                },
+                                onRenameCreativeProject = viewModel::renameCreativeProject,
+                                onDuplicateCreativeProject = viewModel::duplicateCreativeProject,
+                                onDeleteCreativeProject = viewModel::deleteCreativeProject,
+                                onOpenSettings = { showSettingsDialog = true }
                             )
                         }
                     }

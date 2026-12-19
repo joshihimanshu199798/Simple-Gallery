@@ -47,13 +47,17 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalCompleteUiTheme
 
 enum class StudioSubScreen {
-    DASHBOARD,
-    COMBINE_SCREENSHOTS,
+    CREATIVE_LAB_HOME,
+    AI_MAGIC,
     PHOTO_EDITOR,
+    CREATE_DESIGN,
     COLLAGE_MAKER,
+    BATCH_STUDIO,
+    MY_CREATIONS,
+    SMART_UTILITIES,
     COMPRESSION_STUDIO,
-    BATCH_EDITOR,
     RAW_EDITOR,
+    COMBINE_SCREENSHOTS,
     PRIVATE_VAULT,
     RECYCLE_BIN
 }

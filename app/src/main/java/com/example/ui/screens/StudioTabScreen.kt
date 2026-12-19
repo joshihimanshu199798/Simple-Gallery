@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.RectF
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -30,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,17 +51,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.example.data.CreativeProjectEntity
+import com.example.data.CreativeProjectTypes
 import com.example.data.CropAspectRatio
 import com.example.data.PhotoEntity
-import com.example.data.formatBytes
 import com.example.service.AiOrganizerUiState
+import com.example.ui.studio.AiMagicStudioScreen
 import com.example.ui.studio.BatchActionMode
 import com.example.ui.studio.CollageLayoutMode
 import com.example.ui.studio.CombineScreenshotsStudioScreen
+import com.example.ui.studio.CreativeDesignStudioScreen
 import com.example.ui.studio.EditorToolTab
+import com.example.ui.studio.MyCreationsScreen
+import com.example.ui.studio.SmartUtilitiesScreen
 import com.example.ui.studio.StitchConfig
 import com.example.ui.studio.StudioBatchWorkspace
 import com.example.ui.studio.StudioCollageWorkspace
@@ -70,6 +79,7 @@ import com.example.ui.studio.StudioPhotoPickerSheet
 import com.example.ui.studio.StudioRawWorkspace
 import com.example.ui.studio.StudioSubScreen
 import com.example.ui.theme.CompleteUiThemeSpec
+import java.io.File
 
 @Composable
 fun StudioTabScreen(
@@ -161,14 +171,49 @@ fun StudioTabScreen(
     onStartAiOrganizeAll: (Boolean) -> Unit = {},
     aiOrganizerUiState: AiOrganizerUiState = AiOrganizerUiState.Idle,
     onPhotoClick: (PhotoEntity) -> Unit = {},
+    // Studio 2.0 Creative Lab extensions
+    creativeProjects: List<CreativeProjectEntity> = emptyList(),
+    initialSubScreenName: String = StudioSubScreen.CREATIVE_LAB_HOME.name,
+    onSubScreenChanged: (String) -> Unit = {},
+    cloudAiConsentEnabled: Boolean = false,
+    onSetCloudAiConsent: (Boolean) -> Unit = {},
+    onSaveCreationBitmap: (
+        bitmap: Bitmap,
+        title: String,
+        albumName: String,
+        filePrefix: String,
+        projectType: String,
+        toolName: String,
+        sourcePhotoPath: String,
+        recipeJson: String,
+        mimeType: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onRecordCreativeProject: (
+        title: String,
+        type: String,
+        sourcePhotoPath: String,
+        outputPhotoPath: String,
+        toolName: String
+    ) -> Unit = { _, _, _, _, _ -> },
+    onRenameCreativeProject: (Long, String) -> Unit = { _, _ -> },
+    onDuplicateCreativeProject: (CreativeProjectEntity) -> Unit = {},
+    onDeleteCreativeProject: (Long) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var currentSubScreen by remember { mutableStateOf(StudioSubScreen.DASHBOARD) }
+    val context = LocalContext.current
+    val initialSubScreen = remember(initialSubScreenName) {
+        runCatching { StudioSubScreen.valueOf(initialSubScreenName) }
+            .getOrDefault(StudioSubScreen.CREATIVE_LAB_HOME)
+    }
+
+    var currentSubScreen by remember { mutableStateOf(initialSubScreen) }
     var activeTargetPhoto by remember { mutableStateOf<PhotoEntity?>(null) }
     var activeEditorTab by remember { mutableStateOf(EditorToolTab.LIGHT) }
     var activeBatchMode by remember { mutableStateOf(BatchActionMode.BATCH_EDIT) }
-    var showStorageAnalysisDialog by remember { mutableStateOf(false) }
+    var showHeroPhotoPicker by remember { mutableStateOf(false) }
     var exifFrameTargetPhoto by remember { mutableStateOf<PhotoEntity?>(null) }
+    var showExifFramePhotoPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(preselectedPhotoId) {
         if (preselectedPhotoId != null) {
@@ -177,16 +222,36 @@ fun StudioTabScreen(
     }
 
     LaunchedEffect(currentSubScreen) {
+        onSubScreenChanged(currentSubScreen.name)
         onWorkspaceActiveChanged(
-            currentSubScreen != StudioSubScreen.DASHBOARD &&
-                currentSubScreen != StudioSubScreen.PHOTO_EDITOR &&
-                currentSubScreen != StudioSubScreen.COMBINE_SCREENSHOTS
+            currentSubScreen != StudioSubScreen.CREATIVE_LAB_HOME &&
+                currentSubScreen != StudioSubScreen.AI_MAGIC &&
+                currentSubScreen != StudioSubScreen.CREATE_DESIGN &&
+                currentSubScreen != StudioSubScreen.MY_CREATIONS &&
+                currentSubScreen != StudioSubScreen.SMART_UTILITIES
         )
     }
 
-    if (currentSubScreen != StudioSubScreen.DASHBOARD) {
+    if (currentSubScreen != StudioSubScreen.CREATIVE_LAB_HOME) {
         BackHandler {
-            currentSubScreen = StudioSubScreen.DASHBOARD
+            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+        }
+    }
+
+    fun shareFilePath(path: String) {
+        runCatching {
+            val file = File(path)
+            val uri: Uri = if (file.exists()) {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            } else {
+                Uri.parse(path)
+            }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Creation"))
         }
     }
 
@@ -198,114 +263,275 @@ fun StudioTabScreen(
         AnimatedContent(
             targetState = currentSubScreen,
             transitionSpec = {
-                val enteringWorkspace = targetState != StudioSubScreen.DASHBOARD
+                val enteringWorkspace = targetState != StudioSubScreen.CREATIVE_LAB_HOME
                 if (enteringWorkspace) {
                     (slideInHorizontally(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMediumLow
                         )
-                    ) { it / 5 } + fadeIn(tween(220)) + scaleIn(
-                        initialScale = 0.96f,
-                        animationSpec = tween(220)
-                    )) togetherWith (slideOutHorizontally(tween(180)) { -it / 8 } + fadeOut(tween(160)))
+                    ) { it / 5 } + fadeIn(tween(200)) + scaleIn(
+                        initialScale = 0.97f,
+                        animationSpec = tween(200)
+                    )) togetherWith (slideOutHorizontally(tween(160)) { -it / 8 } + fadeOut(tween(140)))
                 } else {
                     (slideInHorizontally(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMediumLow
                         )
-                    ) { -it / 6 } + fadeIn(tween(220)) + scaleIn(
-                        initialScale = 0.96f,
-                        animationSpec = tween(220)
-                    )) togetherWith (slideOutHorizontally(tween(180)) { it / 5 } + fadeOut(tween(160)) + scaleOut(
-                        targetScale = 0.96f,
-                        animationSpec = tween(160)
+                    ) { -it / 6 } + fadeIn(tween(200)) + scaleIn(
+                        initialScale = 0.97f,
+                        animationSpec = tween(200)
+                    )) togetherWith (slideOutHorizontally(tween(160)) { it / 5 } + fadeOut(tween(140)) + scaleOut(
+                        targetScale = 0.97f,
+                        animationSpec = tween(140)
                     ))
                 }
             },
-            label = "studio_screen_transition"
+            label = "studio2_screen_transition"
         ) { subScreen ->
             when (subScreen) {
-                StudioSubScreen.DASHBOARD -> {
+                StudioSubScreen.CREATIVE_LAB_HOME -> {
                     StudioHomeScreen(
                         photos = photos,
                         activeTheme = activeTheme,
-                        selectedPhoto = activeTargetPhoto ?: photos.firstOrNull(),
-                        onSelectPhoto = { chosen ->
-                            activeTargetPhoto = chosen
-                        },
-                        onLaunchEditor = { photo, initialTab ->
-                            activeTargetPhoto = photo ?: activeTargetPhoto ?: photos.firstOrNull()
-                            activeEditorTab = initialTab
-                            if (activeTargetPhoto != null) {
-                                currentSubScreen = StudioSubScreen.PHOTO_EDITOR
-                            } else {
-                                onPickCustomPhoto()
-                            }
-                        },
-                        onLaunchCollage = {
-                            if (photos.size >= 2) {
-                                currentSubScreen = StudioSubScreen.COLLAGE_MAKER
-                            } else {
-                                onPickCustomPhoto()
-                            }
-                        },
-                        onLaunchCombineScreenshots = {
-                            currentSubScreen = StudioSubScreen.COMBINE_SCREENSHOTS
-                        },
-                        onLaunchCompression = { photo ->
-                            activeTargetPhoto = photo ?: activeTargetPhoto ?: photos.firstOrNull()
-                            if (photos.isNotEmpty()) {
-                                currentSubScreen = StudioSubScreen.COMPRESSION_STUDIO
-                            } else {
-                                onPickCustomPhoto()
-                            }
-                        },
-                        onLaunchBatch = { mode ->
-                            activeBatchMode = mode
-                            if (photos.isNotEmpty()) {
-                                currentSubScreen = StudioSubScreen.BATCH_EDITOR
-                            } else {
-                                onPickCustomPhoto()
-                            }
-                        },
-                        onLaunchRawEditor = { photo ->
-                            activeTargetPhoto = photo ?: activeTargetPhoto ?: photos.firstOrNull()
-                            if (photos.isNotEmpty()) {
-                                currentSubScreen = StudioSubScreen.RAW_EDITOR
-                            } else {
-                                onPickCustomPhoto()
-                            }
-                        },
-                        onPickFromStorage = onPickCustomPhoto,
-                        onCaptureCamera = onTakeCameraPhoto,
-                        onOpenCompare = onOpenCompare,
-                        onOpenWatermark = onOpenWatermark,
-                        onOpenExifFrameStudio = { target ->
-                            val resolved = target ?: activeTargetPhoto ?: photos.firstOrNull()
-                            if (resolved != null) {
-                                exifFrameTargetPhoto = resolved
-                            } else {
-                                onPickCustomPhoto()
-                            }
-                        },
-                        onLaunchStorageAnalysis = {
-                            showStorageAnalysisDialog = true
-                        },
+                        creationsCount = creativeProjects.size,
                         vaultPhotosCount = vaultPhotos.size,
                         trashedPhotosCount = trashedPhotos.size,
-                        onLaunchVault = { currentSubScreen = StudioSubScreen.PRIVATE_VAULT },
-                        onLaunchRecycleBin = { currentSubScreen = StudioSubScreen.RECYCLE_BIN }
+                        onChoosePhoto = {
+                            if (photos.isNotEmpty()) showHeroPhotoPicker = true else onPickCustomPhoto()
+                        },
+                        onOpenDestination = { dest ->
+                            when (dest) {
+                                StudioSubScreen.PHOTO_EDITOR -> {
+                                    activeTargetPhoto = activeTargetPhoto ?: photos.firstOrNull { !it.isVideo }
+                                    activeEditorTab = EditorToolTab.LIGHT
+                                    if (activeTargetPhoto != null) currentSubScreen = dest else onPickCustomPhoto()
+                                }
+                                StudioSubScreen.COLLAGE_MAKER -> {
+                                    if (photos.size >= 2) currentSubScreen = dest else onPickCustomPhoto()
+                                }
+                                StudioSubScreen.BATCH_STUDIO -> {
+                                    activeBatchMode = BatchActionMode.BATCH_EDIT
+                                    if (photos.isNotEmpty()) currentSubScreen = dest else onPickCustomPhoto()
+                                }
+                                StudioSubScreen.COMPRESSION_STUDIO -> {
+                                    activeTargetPhoto = activeTargetPhoto ?: photos.firstOrNull()
+                                    if (photos.isNotEmpty()) currentSubScreen = dest else onPickCustomPhoto()
+                                }
+                                StudioSubScreen.RAW_EDITOR -> {
+                                    activeTargetPhoto = activeTargetPhoto ?: photos.firstOrNull()
+                                    if (photos.isNotEmpty()) currentSubScreen = dest else onPickCustomPhoto()
+                                }
+                                else -> currentSubScreen = dest
+                            }
+                        },
+                        onOpenSettings = onOpenSettings
+                    )
+                }
+
+                StudioSubScreen.AI_MAGIC -> {
+                    AiMagicStudioScreen(
+                        photos = photos,
+                        initialPhoto = activeTargetPhoto ?: photos.firstOrNull { !it.isVideo },
+                        activeTheme = activeTheme,
+                        cloudAiConsentEnabled = cloudAiConsentEnabled,
+                        onSetCloudAiConsent = onSetCloudAiConsent,
+                        onPickFromDevice = onPickCustomPhoto,
+                        onSaveCreationBitmap = { bmp, title, album, prefix, type, tool, srcPath, recipe, mime ->
+                            onSaveCreationBitmap(bmp, title, album, prefix, type, tool, srcPath, recipe, mime)
+                        },
+                        onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
+                    )
+                }
+
+                StudioSubScreen.PHOTO_EDITOR -> {
+                    val target = activeTargetPhoto ?: photos.firstOrNull()
+                    if (target != null) {
+                        StudioEditorWorkspace(
+                            photo = target,
+                            allPhotos = photos,
+                            onSelectPhoto = { chosen -> activeTargetPhoto = chosen },
+                            onPickFromDevice = onPickCustomPhoto,
+                            initialTab = activeEditorTab,
+                            onClose = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME },
+                            onSaveEdits = { savedPhoto, cropRatio, customCropRect, rot, flipH, flipV, exp, bright, cont, sat, high, shad, temp, tint, vig, gr, fMat, fInt, smooth, saveCopy ->
+                                onAdvancedSaveEdits(
+                                    savedPhoto, cropRatio, customCropRect, rot, flipH, flipV,
+                                    exp, bright, cont, sat, high, shad, temp, tint, vig, gr,
+                                    fMat, fInt, smooth, saveCopy
+                                )
+                                onRecordCreativeProject(
+                                    "${savedPhoto.title} • Edited",
+                                    CreativeProjectTypes.EDIT,
+                                    savedPhoto.filePath,
+                                    savedPhoto.filePath,
+                                    "Photo Editor"
+                                )
+                                currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                            }
+                        )
+                    } else {
+                        currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                    }
+                }
+
+                StudioSubScreen.CREATE_DESIGN -> {
+                    CreativeDesignStudioScreen(
+                        photos = photos,
+                        initialPhoto = activeTargetPhoto ?: photos.firstOrNull { !it.isVideo },
+                        activeTheme = activeTheme,
+                        onLaunchCollageWorkspace = {
+                            if (photos.size >= 2) currentSubScreen = StudioSubScreen.COLLAGE_MAKER
+                            else onPickCustomPhoto()
+                        },
+                        onPickFromDevice = onPickCustomPhoto,
+                        onSaveCreationBitmap = onSaveCreationBitmap,
+                        onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
+                    )
+                }
+
+                StudioSubScreen.COLLAGE_MAKER -> {
+                    StudioCollageWorkspace(
+                        allPhotos = photos,
+                        onClose = { currentSubScreen = StudioSubScreen.CREATE_DESIGN },
+                        onExportCollage = { photoPaths, layoutMode, aspectRatio, spacingDp, cornerRadiusDp, backgroundColorHex ->
+                            onCreateCollage(photoPaths, layoutMode, aspectRatio, spacingDp, cornerRadiusDp, backgroundColorHex)
+                            onRecordCreativeProject(
+                                "Collage • ${layoutMode.label}",
+                                CreativeProjectTypes.COLLAGE,
+                                photoPaths.firstOrNull().orEmpty(),
+                                photoPaths.firstOrNull().orEmpty(),
+                                layoutMode.label
+                            )
+                            currentSubScreen = StudioSubScreen.MY_CREATIONS
+                        }
+                    )
+                }
+
+                StudioSubScreen.BATCH_STUDIO -> {
+                    StudioBatchWorkspace(
+                        allPhotos = photos,
+                        initialMode = activeBatchMode,
+                        onClose = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME },
+                        onExecuteBatch = { targets, mode, presetId, cropRatio, filterIntensity, rotationDegrees ->
+                            onExecuteBatch(targets, mode, presetId, cropRatio, filterIntensity, rotationDegrees)
+                            onRecordCreativeProject(
+                                "Batch • ${targets.size} Photos",
+                                CreativeProjectTypes.BATCH,
+                                targets.firstOrNull()?.filePath.orEmpty(),
+                                targets.firstOrNull()?.filePath.orEmpty(),
+                                mode.label
+                            )
+                            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                        },
+                        onCompressBatch = { targets, format, quality, scalePercent, preserveExif ->
+                            onCompressBatch(targets, format, quality, scalePercent, preserveExif)
+                            onRecordCreativeProject(
+                                "Batch $format • ${targets.size} Photos",
+                                CreativeProjectTypes.BATCH,
+                                targets.firstOrNull()?.filePath.orEmpty(),
+                                targets.firstOrNull()?.filePath.orEmpty(),
+                                "Compress $format"
+                            )
+                            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                        }
+                    )
+                }
+
+                StudioSubScreen.MY_CREATIONS -> {
+                    MyCreationsScreen(
+                        projects = creativeProjects,
+                        photos = photos,
+                        activeTheme = activeTheme,
+                        onOpenProjectOutput = { project ->
+                            val targetPath = project.outputPhotoPath.ifBlank { project.sourcePhotoPath }
+                            val match = photos.firstOrNull { it.filePath == targetPath || it.filePath == project.sourcePhotoPath }
+                            if (match != null) {
+                                onPhotoClick(match)
+                            }
+                        },
+                        onRenameProject = onRenameCreativeProject,
+                        onDuplicateProject = onDuplicateCreativeProject,
+                        onDeleteProject = onDeleteCreativeProject,
+                        onShareOutputPath = ::shareFilePath,
+                        onStartCreating = { currentSubScreen = StudioSubScreen.AI_MAGIC },
+                        onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
+                    )
+                }
+
+                StudioSubScreen.SMART_UTILITIES -> {
+                    SmartUtilitiesScreen(
+                        photos = photos,
+                        activeTheme = activeTheme,
+                        vaultPhotosCount = vaultPhotos.size,
+                        trashedPhotosCount = trashedPhotos.size,
+                        onOpenCompression = { target ->
+                            activeTargetPhoto = target ?: photos.firstOrNull()
+                            if (photos.isNotEmpty()) currentSubScreen = StudioSubScreen.COMPRESSION_STUDIO
+                            else onPickCustomPhoto()
+                        },
+                        onOpenBatchMode = { mode ->
+                            activeBatchMode = mode
+                            if (photos.isNotEmpty()) currentSubScreen = StudioSubScreen.BATCH_STUDIO
+                            else onPickCustomPhoto()
+                        },
+                        onOpenCombineScreenshots = { currentSubScreen = StudioSubScreen.COMBINE_SCREENSHOTS },
+                        onOpenRawEditor = {
+                            activeTargetPhoto = activeTargetPhoto ?: photos.firstOrNull()
+                            if (photos.isNotEmpty()) currentSubScreen = StudioSubScreen.RAW_EDITOR
+                            else onPickCustomPhoto()
+                        },
+                        onOpenCompare = onOpenCompare,
+                        onOpenWatermark = onOpenWatermark,
+                        onOpenExifFrameStudio = {
+                            val resolved = activeTargetPhoto ?: photos.firstOrNull()
+                            if (resolved != null) exifFrameTargetPhoto = resolved else onPickCustomPhoto()
+                        },
+                        onOpenVault = { currentSubScreen = StudioSubScreen.PRIVATE_VAULT },
+                        onOpenRecycleBin = { currentSubScreen = StudioSubScreen.RECYCLE_BIN },
+                        onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
+                    )
+                }
+
+                StudioSubScreen.COMPRESSION_STUDIO -> {
+                    StudioCompressionWorkspace(
+                        initialPhoto = activeTargetPhoto ?: photos.firstOrNull(),
+                        allPhotos = photos,
+                        onClose = { currentSubScreen = StudioSubScreen.SMART_UTILITIES },
+                        onCompressPhotos = { targets, format, quality, scalePercent, preserveExif ->
+                            onCompressBatch(targets, format, quality, scalePercent, preserveExif)
+                            currentSubScreen = StudioSubScreen.SMART_UTILITIES
+                        }
+                    )
+                }
+
+                StudioSubScreen.RAW_EDITOR -> {
+                    StudioRawWorkspace(
+                        initialPhoto = activeTargetPhoto ?: photos.firstOrNull(),
+                        allPhotos = photos,
+                        onClose = { currentSubScreen = StudioSubScreen.SMART_UTILITIES },
+                        onExportRawAsJpeg = { targetPhoto, kelvin, tint, exposure, high, shadow, chroma ->
+                            onDevelopRaw(targetPhoto, kelvin, tint, exposure, high, shadow, chroma)
+                            onRecordCreativeProject(
+                                "${targetPhoto.title} • RAW Developed",
+                                CreativeProjectTypes.EDIT,
+                                targetPhoto.filePath,
+                                targetPhoto.filePath,
+                                "RAW Developer"
+                            )
+                            currentSubScreen = StudioSubScreen.MY_CREATIONS
+                        }
                     )
                 }
 
                 StudioSubScreen.COMBINE_SCREENSHOTS -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                         StudioSubScreenBackHeader(
-                            title = "COMBINE SCREENSHOTS",
+                            title = "Screenshot Stitching",
                             activeTheme = activeTheme,
-                            onBack = { currentSubScreen = StudioSubScreen.DASHBOARD }
+                            onBack = { currentSubScreen = StudioSubScreen.SMART_UTILITIES }
                         )
                         CombineScreenshotsStudioScreen(
                             photos = photos,
@@ -319,127 +545,12 @@ fun StudioTabScreen(
                     }
                 }
 
-                StudioSubScreen.PHOTO_EDITOR -> {
-                    val target = activeTargetPhoto ?: photos.firstOrNull()
-                    if (target != null) {
-                        StudioEditorWorkspace(
-                            photo = target,
-                            allPhotos = photos,
-                            onSelectPhoto = { chosen ->
-                                activeTargetPhoto = chosen
-                            },
-                            onPickFromDevice = onPickCustomPhoto,
-                            initialTab = activeEditorTab,
-                            onClose = { currentSubScreen = StudioSubScreen.DASHBOARD },
-                            onSaveEdits = { savedPhoto, cropRatio, customCropRect, rot, flipH, flipV, exp, bright, cont, sat, high, shad, temp, tint, vig, gr, fMat, fInt, smooth, saveCopy ->
-                                onAdvancedSaveEdits(
-                                    savedPhoto,
-                                    cropRatio,
-                                    customCropRect,
-                                    rot,
-                                    flipH,
-                                    flipV,
-                                    exp,
-                                    bright,
-                                    cont,
-                                    sat,
-                                    high,
-                                    shad,
-                                    temp,
-                                    tint,
-                                    vig,
-                                    gr,
-                                    fMat,
-                                    fInt,
-                                    smooth,
-                                    saveCopy
-                                )
-                                currentSubScreen = StudioSubScreen.DASHBOARD
-                            }
-                        )
-                    } else {
-                        currentSubScreen = StudioSubScreen.DASHBOARD
-                    }
-                }
-
-                StudioSubScreen.COLLAGE_MAKER -> {
-                    StudioCollageWorkspace(
-                        allPhotos = photos,
-                        onClose = { currentSubScreen = StudioSubScreen.DASHBOARD },
-                        onExportCollage = { photoPaths, layoutMode, aspectRatio, spacingDp, cornerRadiusDp, backgroundColorHex ->
-                            onCreateCollage(
-                                photoPaths,
-                                layoutMode,
-                                aspectRatio,
-                                spacingDp,
-                                cornerRadiusDp,
-                                backgroundColorHex
-                            )
-                            currentSubScreen = StudioSubScreen.DASHBOARD
-                        }
-                    )
-                }
-
-                StudioSubScreen.COMPRESSION_STUDIO -> {
-                    StudioCompressionWorkspace(
-                        initialPhoto = activeTargetPhoto ?: photos.firstOrNull(),
-                        allPhotos = photos,
-                        onClose = { currentSubScreen = StudioSubScreen.DASHBOARD },
-                        onCompressPhotos = { targets, format, quality, scalePercent, preserveExif ->
-                            onCompressBatch(
-                                targets,
-                                format,
-                                quality,
-                                scalePercent,
-                                preserveExif
-                            )
-                            currentSubScreen = StudioSubScreen.DASHBOARD
-                        }
-                    )
-                }
-
-                StudioSubScreen.BATCH_EDITOR -> {
-                    StudioBatchWorkspace(
-                        allPhotos = photos,
-                        initialMode = activeBatchMode,
-                        onClose = { currentSubScreen = StudioSubScreen.DASHBOARD },
-                        onExecuteBatch = { targets, mode, presetId, cropRatio, filterIntensity, rotationDegrees ->
-                            onExecuteBatch(targets, mode, presetId, cropRatio, filterIntensity, rotationDegrees)
-                            currentSubScreen = StudioSubScreen.DASHBOARD
-                        },
-                        onCompressBatch = { targets, format, quality, scalePercent, preserveExif ->
-                            onCompressBatch(targets, format, quality, scalePercent, preserveExif)
-                            currentSubScreen = StudioSubScreen.DASHBOARD
-                        }
-                    )
-                }
-
-                StudioSubScreen.RAW_EDITOR -> {
-                    StudioRawWorkspace(
-                        initialPhoto = activeTargetPhoto ?: photos.firstOrNull(),
-                        allPhotos = photos,
-                        onClose = { currentSubScreen = StudioSubScreen.DASHBOARD },
-                        onExportRawAsJpeg = { targetPhoto, kelvin, tint, exposure, high, shadow, chroma ->
-                            onDevelopRaw(
-                                targetPhoto,
-                                kelvin,
-                                tint,
-                                exposure,
-                                high,
-                                shadow,
-                                chroma
-                            )
-                            currentSubScreen = StudioSubScreen.DASHBOARD
-                        }
-                    )
-                }
-
                 StudioSubScreen.PRIVATE_VAULT -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                         StudioSubScreenBackHeader(
-                            title = "PRIVATE PIN VAULT",
+                            title = "Private Vault",
                             activeTheme = activeTheme,
-                            onBack = { currentSubScreen = StudioSubScreen.DASHBOARD }
+                            onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
                         )
                         VaultScreen(
                             isUnlocked = isVaultUnlocked,
@@ -460,9 +571,9 @@ fun StudioTabScreen(
                 StudioSubScreen.RECYCLE_BIN -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                         StudioSubScreenBackHeader(
-                            title = "RECYCLE BIN & RECOVERY",
+                            title = "Recycle Bin",
                             activeTheme = activeTheme,
-                            onBack = { currentSubScreen = StudioSubScreen.DASHBOARD }
+                            onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
                         )
                         RecycleBinScreen(
                             trashedPhotos = trashedPhotos,
@@ -475,114 +586,30 @@ fun StudioTabScreen(
             }
         }
 
-        if (showStorageAnalysisDialog) {
-            val totalBytes = photos.sumOf { it.sizeBytes }
-            val largePhotos = photos.filter { it.sizeBytes > 4_000_000L }
-            val largeBytes = largePhotos.sumOf { it.sizeBytes }
-            val editedCount = photos.count {
-                it.appliedFilter != "Original" ||
-                    it.albumName.contains("Edited", ignoreCase = true) ||
-                    it.albumName.contains("Studio", ignoreCase = true)
-            }
-            val duplicateCandidates = remember(photos) {
-                val bySignature = photos.groupBy { photo ->
-                    val normalizedTitle = photo.title
-                        .lowercase()
-                        .replace(Regex("\\(\\d+\\)|_copy|_dup|-\\d+$"), "")
-                        .trim()
-                    "${normalizedTitle}_${photo.width}x${photo.height}"
+        if (showHeroPhotoPicker) {
+            StudioPhotoPickerSheet(
+                photos = photos,
+                selectedIds = setOfNotNull(activeTargetPhoto?.id),
+                isMultiSelect = false,
+                title = "Choose a Photo to Edit",
+                onDismiss = { showHeroPhotoPicker = false },
+                onSelectSinglePhoto = { chosen ->
+                    activeTargetPhoto = chosen
+                    showHeroPhotoPicker = false
+                    currentSubScreen = StudioSubScreen.PHOTO_EDITOR
+                },
+                onPickFromDevice = {
+                    showHeroPhotoPicker = false
+                    onPickCustomPhoto()
+                },
+                onCaptureCamera = {
+                    showHeroPhotoPicker = false
+                    onTakeCameraPhoto()
                 }
-                bySignature.values
-                    .filter { it.size > 1 }
-                    .flatMap { group -> group.drop(1) }
-            }
-            val duplicateBytes = duplicateCandidates.sumOf { it.sizeBytes }
-
-            AlertDialog(
-                onDismissRequest = { showStorageAnalysisDialog = false },
-                title = {
-                    Text(
-                        text = "Storage & Duplicate Cleaner",
-                        fontWeight = FontWeight.Bold,
-                        color = activeTheme.textPrimary
-                    )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Total Gallery Size: ${formatBytes(totalBytes)} (${photos.size} photos)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = activeTheme.textPrimary
-                        )
-                        HorizontalDivider(color = activeTheme.borderStroke)
-                        Text(
-                            text = "• Duplicate / Similar Candidates: ${duplicateCandidates.size} photos (${formatBytes(duplicateBytes)})",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (duplicateCandidates.isNotEmpty()) activeTheme.primaryAccent else activeTheme.textSecondary
-                        )
-                        Text(
-                            text = "• Large Masters (> 4 MB): ${largePhotos.size} photos (${formatBytes(largeBytes)})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = activeTheme.textSecondary
-                        )
-                        Text(
-                            text = "• Studio & Edited Prints: $editedCount photos",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = activeTheme.textSecondary
-                        )
-                        Text(
-                            text = "• Recycle Bin: ${trashedPhotos.size} items",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = activeTheme.textSecondary
-                        )
-                        if (duplicateCandidates.isNotEmpty()) {
-                            OutlinedButton(
-                                onClick = {
-                                    showStorageAnalysisDialog = false
-                                    activeTargetPhoto = duplicateCandidates.firstOrNull()
-                                    currentSubScreen = StudioSubScreen.COMPRESSION_STUDIO
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("clean_duplicates_button")
-                            ) {
-                                Text("Inspect ${duplicateCandidates.size} Duplicate Candidates")
-                            }
-                        }
-                        Text(
-                            text = "Tip: Use Smart Image Compression export profiles (Web 1080p, Social Ready, Storage Saver) to save up to 80% space.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = activeTheme.primaryAccent
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showStorageAnalysisDialog = false
-                            activeTargetPhoto = largePhotos.firstOrNull() ?: photos.firstOrNull()
-                            if (photos.isNotEmpty()) {
-                                currentSubScreen = StudioSubScreen.COMPRESSION_STUDIO
-                            }
-                        }
-                    ) {
-                        Text("Compress Heavy Photos")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showStorageAnalysisDialog = false }) {
-                        Text("Close", color = activeTheme.textSecondary)
-                    }
-                },
-                containerColor = activeTheme.surface,
-                textContentColor = activeTheme.textPrimary
             )
         }
 
         val frameTarget = exifFrameTargetPhoto
-        var showExifFramePhotoPicker by remember { mutableStateOf(false) }
         if (frameTarget != null) {
             var selectedFrameStyle by remember(frameTarget.id) { mutableStateOf("Editorial Cream") }
             var stampExif by remember(frameTarget.id) { mutableStateOf(true) }
@@ -609,25 +636,18 @@ fun StudioTabScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "EXIF & Camera Frame",
+                            text = "EXIF Frame Print",
                             fontWeight = FontWeight.ExtraBold,
                             color = activeTheme.textPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedButton(
-                            onClick = { showExifFramePhotoPicker = true }
-                        ) {
-                            Text("Select Photo", style = MaterialTheme.typography.labelSmall)
+                        OutlinedButton(onClick = { showExifFramePhotoPicker = true }) {
+                            Text("Select", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Frame \"${frameTarget.title}\" with a clean gallery mat and optional camera EXIF or child age stamp.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = activeTheme.textSecondary
-                        )
                         frameStyles.forEach { style ->
                             val selected = selectedFrameStyle == style
                             Surface(
@@ -653,21 +673,13 @@ fun StudioTabScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Stamp Camera EXIF Metadata",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = activeTheme.textPrimary
-                            )
-                            Switch(
-                                checked = stampExif,
-                                onCheckedChange = { stampExif = it }
-                            )
+                            Text("Stamp Camera EXIF Metadata", style = MaterialTheme.typography.labelLarge, color = activeTheme.textPrimary)
+                            Switch(checked = stampExif, onCheckedChange = { stampExif = it })
                         }
                         OutlinedTextField(
                             value = ageBadgeText,
                             onValueChange = { ageBadgeText = it },
-                            label = { Text("Optional Child Age / Keepsake Stamp") },
-                            placeholder = { Text("e.g., 6m 12d • First Smile") },
+                            label = { Text("Optional Keepsake Stamp") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -676,16 +688,11 @@ fun StudioTabScreen(
                 confirmButton = {
                     Button(
                         onClick = {
-                            onCreateFramedPhoto(
-                                frameTarget,
-                                selectedFrameStyle,
-                                stampExif,
-                                ageBadgeText.trim()
-                            )
+                            onCreateFramedPhoto(frameTarget, selectedFrameStyle, stampExif, ageBadgeText.trim())
                             exifFrameTargetPhoto = null
                         }
                     ) {
-                        Text("Export Framed Print")
+                        Text("Export")
                     }
                 },
                 dismissButton = {
@@ -699,7 +706,7 @@ fun StudioTabScreen(
         if (showExifFramePhotoPicker) {
             StudioPhotoPickerSheet(
                 photos = photos,
-                selectedIds = setOfNotNull(frameTarget?.id),
+                selectedIds = setOfNotNull(exifFrameTargetPhoto?.id),
                 isMultiSelect = false,
                 title = "Select Photo for EXIF Frame",
                 onDismiss = { showExifFramePhotoPicker = false },
@@ -725,7 +732,7 @@ private fun StudioSubScreenBackHeader(
 ) {
     Surface(
         color = activeTheme.surface,
-        tonalElevation = 2.dp,
+        tonalElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .background(activeTheme.surface)
@@ -750,9 +757,7 @@ private fun StudioSubScreenBackHeader(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.ExtraBold
-                ),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                 color = activeTheme.textPrimary
             )
         }

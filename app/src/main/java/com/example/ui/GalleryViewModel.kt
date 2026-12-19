@@ -13,6 +13,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AlbumSortOption
 import com.example.data.AlbumSummary
+import com.example.data.CreativeProjectEntity
+import com.example.data.CreativeProjectStatuses
+import com.example.data.CreativeProjectTypes
 import com.example.data.CropAspectRatio
 import com.example.data.GalleryDatabase
 import com.example.data.GalleryRepository
@@ -323,6 +326,16 @@ class GalleryViewModel(
 
     val milestones: StateFlow<List<MilestoneReminderEntity>> = repository.milestonesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val creativeProjects: StateFlow<List<CreativeProjectEntity>> = repository.creativeProjectsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _studioSubScreenName = MutableStateFlow("CREATIVE_LAB_HOME")
+    val studioSubScreenName: StateFlow<String> = _studioSubScreenName.asStateFlow()
+
+    fun setStudioSubScreenName(name: String) {
+        _studioSubScreenName.value = name
+    }
 
     val availableTags: StateFlow<List<String>> = combine(allVisiblePhotos) { (photos) ->
         val extracted = photos.flatMap { it.tagList }.distinct().sorted()
@@ -1755,6 +1768,90 @@ class GalleryViewModel(
             if (next) "Biometric & Passkey unlock enabled for Private Vault"
             else "Biometric quick-unlock disabled (PIN required)"
         )
+    }
+
+    fun saveCreativeProject(
+        title: String,
+        type: String,
+        sourcePhotoPath: String,
+        outputPhotoPath: String = "",
+        recipeJson: String = "",
+        status: String = CreativeProjectStatuses.SAVED,
+        toolName: String = ""
+    ) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            repository.saveCreativeProject(
+                CreativeProjectEntity(
+                    title = title,
+                    type = type,
+                    sourcePhotoPath = sourcePhotoPath,
+                    outputPhotoPath = outputPhotoPath,
+                    recipeJson = recipeJson,
+                    status = status,
+                    toolName = toolName,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            postMessage("Saved \"$title\" to My Creations")
+        }
+    }
+
+    fun renameCreativeProject(id: Long, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameCreativeProject(id, newTitle)
+            postMessage("Renamed creation to \"$newTitle\"")
+        }
+    }
+
+    fun duplicateCreativeProject(project: CreativeProjectEntity) {
+        viewModelScope.launch {
+            repository.duplicateCreativeProject(project)
+            postMessage("Duplicated \"${project.title}\"")
+        }
+    }
+
+    fun deleteCreativeProject(id: Long) {
+        viewModelScope.launch {
+            repository.deleteCreativeProject(id)
+            postMessage("Removed creation from My Creations")
+        }
+    }
+
+    fun saveStudioCreationBitmap(
+        bitmap: Bitmap,
+        title: String,
+        albumName: String,
+        filePrefix: String,
+        projectType: String,
+        toolName: String,
+        sourcePhotoPath: String,
+        recipeJson: String = "",
+        mimeType: String = "image/jpeg",
+        quality: Int = 94,
+        onSaved: ((PhotoEntity) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val saved = repository.saveStudioBitmapAndRegisterProject(
+                bitmap = bitmap,
+                title = title,
+                albumName = albumName,
+                filePrefix = filePrefix,
+                projectType = projectType,
+                toolName = toolName,
+                sourcePhotoPath = sourcePhotoPath,
+                recipeJson = recipeJson,
+                mimeType = mimeType,
+                quality = quality
+            )
+            if (saved != null) {
+                postMessage("Saved \"$title\" to $albumName & My Creations")
+                onSaved?.invoke(saved.first)
+            } else {
+                postMessage("Could not save creation. Please check available storage.")
+            }
+        }
     }
 
     fun postMessage(message: String) {

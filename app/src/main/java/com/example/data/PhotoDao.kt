@@ -182,4 +182,24 @@ interface PhotoDao {
 
     @Query("DELETE FROM photo_face_tags")
     suspend fun deleteAllFaceTags()
+
+    // Studio 2.0 Creative Lab Projects DAO operations
+    @Query("SELECT * FROM creative_projects ORDER BY updatedAt DESC")
+    fun observeCreativeProjects(): Flow<List<CreativeProjectEntity>>
+
+    @Query("SELECT * FROM creative_projects WHERE id = :id LIMIT 1")
+    suspend fun getCreativeProjectById(id: Long): CreativeProjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCreativeProject(project: CreativeProjectEntity): Long
+
+    @Update
+    suspend fun updateCreativeProject(project: CreativeProjectEntity)
+
+    @Query("UPDATE creative_projects SET title = :newTitle, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun renameCreativeProject(id: Long, newTitle: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM creative_projects WHERE id = :id")
+    suspend fun deleteCreativeProjectById(id: Long)
 }
+

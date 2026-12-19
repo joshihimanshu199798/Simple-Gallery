@@ -1,5 +1,8 @@
 package com.example.ui.studio
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,20 +10,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,36 +38,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.AutoAwesomeMosaic
-import androidx.compose.material.icons.filled.BrandingWatermark
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.Compare
-import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.FilterVintage
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.OfflineBolt
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Transform
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,7 +67,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,702 +91,675 @@ import com.example.data.PhotoImageProcessor
 import com.example.ui.theme.CompleteUiThemeSpec
 import com.example.ui.theme.LocalCompleteUiTheme
 
-// Theme-Adaptive Studio Palette
-private val DarkGraphiteBackground: Color
-    @Composable get() = LocalCompleteUiTheme.current.background
-private val DarkGraphiteCard: Color
-    @Composable get() = LocalCompleteUiTheme.current.surface
-private val DarkGraphiteBorder: Color
-    @Composable get() = LocalCompleteUiTheme.current.borderStroke
-private val NeonGreenAccent: Color
-    @Composable get() = LocalCompleteUiTheme.current.primaryAccent
-private val NeonGreenDim: Color
-    @Composable get() = LocalCompleteUiTheme.current.primaryAccent.copy(alpha = 0.14f)
-private val TextWhite: Color
-    @Composable get() = LocalCompleteUiTheme.current.textPrimary
-private val TextMuted: Color
-    @Composable get() = LocalCompleteUiTheme.current.textSecondary
-private val GoldAccent: Color
-    @Composable get() = LocalCompleteUiTheme.current.secondaryAccent
-private val CyanAccent: Color
-    @Composable get() = LocalCompleteUiTheme.current.tertiaryAccent
+data class StudioToolSearchEntry(
+    val id: String,
+    val title: String,
+    val category: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val destination: StudioSubScreen
+)
 
+private val STUDIO_TOOL_CATALOG = listOf(
+    // AI Magic (15 tools)
+    StudioToolSearchEntry("ai_enhance", "AI Photo Enhance", "AI Magic", "Auto levels, contrast & vibrance", Icons.Default.AutoAwesome, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_eraser", "Magic Eraser", "AI Magic", "Brush out unwanted distractions", Icons.Default.Brush, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_obj_remove", "Object Removal", "AI Magic", "Clean region inpainting", Icons.Default.Brush, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_bg_remove", "Background Removal", "AI Magic", "Transparent PNG cutout", Icons.Default.Layers, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_bg_replace", "Background Replacement", "AI Magic", "Studio backdrops & bokeh", Icons.Default.Palette, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_portrait", "AI Portrait Retouch", "AI Magic", "Skin smoothing & warm glow", Icons.Default.AutoAwesome, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_face_restore", "Face Restoration", "AI Magic", "Recover crisp facial detail", Icons.Default.AutoAwesome, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_photo_restore", "Photo Restoration", "AI Magic", "Revive vintage & faded prints", Icons.Default.AutoAwesome, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_upscale", "AI Upscaling", "AI Magic", "2× resolution super-scaling", Icons.Default.Tune, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_unblur", "Photo Unblur", "AI Magic", "Unsharp mask clarity boost", Icons.Default.Tune, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_relight", "AI Relighting", "AI Magic", "Directional key light shaping", Icons.Default.Palette, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_sky", "Sky Replacement", "AI Magic", "Golden hour & twilight skies", Icons.Default.Palette, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_colorize", "B&W Colorization", "AI Magic", "Tonal color restoration", Icons.Default.Palette, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_color_fix", "Smart Color Correction", "AI Magic", "Auto white balance & curve", Icons.Default.Tune, StudioSubScreen.AI_MAGIC),
+    StudioToolSearchEntry("ai_art", "AI Photo-to-Art", "AI Magic", "Sketch, oil & watercolor styles", Icons.Default.Brush, StudioSubScreen.AI_MAGIC),
+    // Photo Editor
+    StudioToolSearchEntry("ed_light", "Light & Tone", "Photo Editor", "Exposure, highlights, shadows", Icons.Default.Tune, StudioSubScreen.PHOTO_EDITOR),
+    StudioToolSearchEntry("ed_color", "Color, HSL & Curves", "Photo Editor", "Color grading & white balance", Icons.Default.Palette, StudioSubScreen.PHOTO_EDITOR),
+    StudioToolSearchEntry("ed_geometry", "Crop & Perspective", "Photo Editor", "Aspect ratios, rotate & flip", Icons.Default.Tune, StudioSubScreen.PHOTO_EDITOR),
+    StudioToolSearchEntry("ed_presets", "Film Presets & LUTs", "Photo Editor", "Built-in & custom recipes", Icons.Default.Palette, StudioSubScreen.PHOTO_EDITOR),
+    StudioToolSearchEntry("ed_raw", "RAW Film Developer", "Photo Editor", "Kelvin, EV & chroma denoise", Icons.Default.Tune, StudioSubScreen.RAW_EDITOR),
+    // Create Design
+    StudioToolSearchEntry("des_collage", "Collage Maker", "Create Design", "Grid, bento & freestyle layouts", Icons.Default.Collections, StudioSubScreen.COLLAGE_MAKER),
+    StudioToolSearchEntry("des_story", "Instagram Story", "Create Design", "9:16 vertical story canvas", Icons.Default.Palette, StudioSubScreen.CREATE_DESIGN),
+    StudioToolSearchEntry("des_poster", "Poster & Magazine", "Create Design", "Editorial typography & mats", Icons.Default.Palette, StudioSubScreen.CREATE_DESIGN),
+    StudioToolSearchEntry("des_frame", "Photo Frames & EXIF", "Create Design", "Gallery borders & camera stamp", Icons.Default.Collections, StudioSubScreen.CREATE_DESIGN),
+    StudioToolSearchEntry("des_stickers", "Text & Sticker Studio", "Create Design", "Fonts, stickers & layers", Icons.Default.Brush, StudioSubScreen.CREATE_DESIGN),
+    // Batch Studio
+    StudioToolSearchEntry("bat_filters", "Batch Filters & Color", "Batch Studio", "Apply looks to many photos", Icons.Default.Layers, StudioSubScreen.BATCH_STUDIO),
+    StudioToolSearchEntry("bat_resize", "Batch Resize & Convert", "Batch Studio", "Scale, JPEG/WebP/PNG & rename", Icons.Default.Layers, StudioSubScreen.BATCH_STUDIO),
+    // My Creations & Utilities
+    StudioToolSearchEntry("creations", "My Creations", "My Creations", "Projects, drafts & exports", Icons.Default.PhotoLibrary, StudioSubScreen.MY_CREATIONS),
+    StudioToolSearchEntry("util_compress", "Smart Compression", "Smart Utilities", "Shrink heavy files cleanly", Icons.Default.Tune, StudioSubScreen.COMPRESSION_STUDIO),
+    StudioToolSearchEntry("util_stitch", "Screenshot Stitching", "Smart Utilities", "Combine vertical captures", Icons.Default.Layers, StudioSubScreen.COMBINE_SCREENSHOTS),
+    StudioToolSearchEntry("util_all", "Storage & EXIF Tools", "Smart Utilities", "Duplicates, large files & EXIF", Icons.Default.Settings, StudioSubScreen.SMART_UTILITIES),
+    StudioToolSearchEntry("util_vault", "Private Vault", "Security", "PIN-protected hidden photos", Icons.Default.Lock, StudioSubScreen.PRIVATE_VAULT),
+    StudioToolSearchEntry("util_trash", "Recycle Bin", "Security", "Restore or clear deleted items", Icons.Default.DeleteSweep, StudioSubScreen.RECYCLE_BIN)
+)
+
+/**
+ * Studio 2.0 — Creative Lab Home.
+ * Completely replaces the old dashboard layout with an editorial hero,
+ * 5 focused visual destination tiles, live tool search, and a compact
+ * utility bar preserving Smart Utilities, Private Vault, and Recycle Bin.
+ */
 @Composable
 fun StudioHomeScreen(
     photos: List<PhotoEntity>,
     activeTheme: CompleteUiThemeSpec,
-    selectedPhoto: PhotoEntity? = null,
-    onSelectPhoto: (PhotoEntity) -> Unit = {},
-    onLaunchEditor: (photo: PhotoEntity?, initialTab: EditorToolTab) -> Unit,
-    onLaunchCollage: () -> Unit,
-    onLaunchCombineScreenshots: () -> Unit = {},
-    onLaunchCompression: (photo: PhotoEntity?) -> Unit,
-    onLaunchBatch: (mode: BatchActionMode) -> Unit = {},
-    onLaunchRawEditor: (photo: PhotoEntity?) -> Unit,
-    onPickFromStorage: () -> Unit,
-    onCaptureCamera: () -> Unit,
-    onOpenCompare: () -> Unit = {},
-    onOpenWatermark: () -> Unit = {},
-    onOpenExifFrameStudio: (PhotoEntity?) -> Unit = {},
-    onLaunchStorageAnalysis: () -> Unit = {},
+    creationsCount: Int = 0,
     vaultPhotosCount: Int = 0,
     trashedPhotosCount: Int = 0,
-    onLaunchVault: () -> Unit = {},
-    onLaunchRecycleBin: () -> Unit = {},
+    onChoosePhoto: () -> Unit,
+    onOpenDestination: (StudioSubScreen) -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val scrollState = rememberScrollState()
-    var selectedPhotoId by remember {
-        mutableStateOf(selectedPhoto?.id ?: photos.firstOrNull()?.id)
-    }
-    LaunchedEffect(selectedPhoto?.id) {
-        if (selectedPhoto != null) {
-            selectedPhotoId = selectedPhoto.id
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val heroPhoto = photos.firstOrNull { !it.isVideo }
+    val aiCover = photos.getOrNull(1) ?: heroPhoto
+    val editorCover = photos.getOrNull(2) ?: heroPhoto
+    val designCover = photos.getOrNull(3) ?: heroPhoto
+    val batchCover = photos.getOrNull(4) ?: heroPhoto
+    val creationsCover = photos.getOrNull(5) ?: heroPhoto
+
+    val filteredTools = remember(searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) STUDIO_TOOL_CATALOG
+        else STUDIO_TOOL_CATALOG.filter {
+            it.title.lowercase().contains(q) ||
+                it.category.lowercase().contains(q) ||
+                it.subtitle.lowercase().contains(q)
         }
     }
-    LaunchedEffect(photos.size) {
-        if (selectedPhotoId == null || photos.none { it.id == selectedPhotoId }) {
-            selectedPhotoId = photos.firstOrNull()?.id
-        }
-    }
-    val activePhoto = photos.firstOrNull { it.id == selectedPhotoId } ?: selectedPhoto ?: photos.firstOrNull()
-    var showPhotoPickerSheet by remember { mutableStateOf(false) }
 
-    val recentEdits = remember(photos) {
-        photos.filter {
-            it.appliedFilter != "Original" ||
-                it.albumName.contains("Edited", ignoreCase = true) ||
-                it.albumName.contains("Collage", ignoreCase = true) ||
-                it.albumName.contains("Studio", ignoreCase = true) ||
-                it.tags.contains("Edited", ignoreCase = true)
-        }.take(8).ifEmpty { photos.take(8) }
-    }
-
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkGraphiteBackground)
-            .verticalScroll(scrollState)
-            .navigationBarsPadding()
-            .padding(bottom = 148.dp)
-            .testTag("studio_home_screen")
+            .background(activeTheme.background)
     ) {
-        // 1. Clean Studio Header (Title + Ready pill + Library summary only)
-        StudioHomeHeaderBanner(
-            totalPhotosCount = photos.size,
-            editedCount = recentEdits.size
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // 2. Target Photo Selection Card (compact single-row empty state + 3-button action bar)
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkGraphiteCard),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .border(1.dp, DarkGraphiteBorder, RoundedCornerShape(18.dp))
-                .testTag("studio_active_photo_card")
+                .fillMaxSize()
+                .widthIn(max = 720.dp)
+                .align(Alignment.TopCenter)
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Column(
+            // 1. Minimal Editorial Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "CREATIVE LAB",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.2.sp
+                        ),
+                        color = activeTheme.primaryAccent
+                    )
+                    Text(
+                        text = "Studio",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.8).sp
+                        ),
+                        color = activeTheme.textPrimary
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = { isSearchOpen = true },
+                        modifier = Modifier.testTag("studio_search_tools_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Studio tools",
+                            tint = activeTheme.textPrimary
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("studio_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Open Settings",
+                            tint = activeTheme.textPrimary
+                        )
+                    }
+                }
+            }
+
+            // 2. Editorial Hero Surface
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = activeTheme.surface,
+                border = BorderStroke(1.dp, activeTheme.borderStroke),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .height(216.dp)
+                    .testTag("studio_hero_card")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            if (photos.isNotEmpty()) {
-                                showPhotoPickerSheet = true
-                            } else {
-                                onPickFromStorage()
-                            }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (heroPhoto != null) {
+                        val req = remember(heroPhoto.id, heroPhoto.filePath) {
+                            PhotoImageProcessor.buildThumbnailRequest(context, heroPhoto.filePath, 900, 520)
                         }
-                ) {
-                    if (activePhoto != null) {
+                        AsyncImage(
+                            model = req,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(LocalCompleteUiTheme.current.surfaceVariant)
-                                .border(1.5.dp, NeonGreenAccent, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val thumbReq = remember(activePhoto.id, activePhoto.filePath) {
-                                PhotoImageProcessor.buildThumbnailRequest(context, activePhoto.filePath, 200, 200)
-                            }
-                            AsyncImage(
-                                model = thumbReq,
-                                contentDescription = activePhoto.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = NeonGreenDim
-                                ) {
-                                    Text(
-                                        text = "SELECTED PHOTO",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        ),
-                                        color = NeonGreenAccent,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.25f),
+                                            Color.Black.copy(alpha = 0.62f),
+                                            Color.Black.copy(alpha = 0.88f)
+                                        )
                                     )
-                                }
-                                Text(
-                                    text = "• ${photos.size} in library",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted,
-                                    maxLines = 1
                                 )
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = activePhoto.title,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${activePhoto.albumName} • ${activePhoto.resolutionText} • ${activePhoto.formattedSize}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(NeonGreenDim)
-                                .border(1.dp, NeonGreenAccent.copy(alpha = 0.5f), RoundedCornerShape(11.dp)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = if (activeTheme.isLight) {
+                                            listOf(Color(0xFF2B234A), Color(0xFF6C4EFF))
+                                        } else {
+                                            listOf(Color(0xFF18181D), Color(0xFF2B2152))
+                                        }
+                                    )
+                                )
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AddPhotoAlternate,
-                                contentDescription = "No photo selected",
-                                tint = NeonGreenAccent,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "SELECTED PHOTO",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.5.sp
-                                ),
-                                color = NeonGreenAccent,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "No Photo Selected Yet",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                // Clean 3-button Action Row (exclusively inside the Selected Photo card)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            if (photos.isNotEmpty()) {
-                                showPhotoPickerSheet = true
-                            } else {
-                                onPickFromStorage()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NeonGreenAccent,
-                            contentColor = LocalCompleteUiTheme.current.onPrimaryAccent
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
-                            .testTag("studio_open_photo_picker_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoLibrary,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (photos.isNotEmpty()) "Select Photo (${photos.size})" else "Select Photo",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onPickFromStorage,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, DarkGraphiteBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .testTag("studio_pick_device_photo_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AddPhotoAlternate,
-                            contentDescription = null,
-                            tint = NeonGreenAccent,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Device",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = TextWhite
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onCaptureCamera,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, DarkGraphiteBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .testTag("studio_camera_photo_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoCamera,
-                            contentDescription = "Camera",
-                            tint = NeonGreenAccent,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-
-                // Quick Horizontal Strip of Library Photos
-                if (photos.isNotEmpty()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("studio_target_photo_selector")
-                    ) {
-                        item(key = "browse_all_tile") {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(NeonGreenDim)
-                                    .border(1.dp, NeonGreenAccent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                    .clickable { showPhotoPickerSheet = true }
-                                    .testTag("studio_browse_all_photos_tile"),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color(0xFFD6C9FF),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "STUDIO 2.0",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.2.sp
+                                    ),
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "Create something\nbeautiful.",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    lineHeight = 32.sp,
+                                    letterSpacing = (-0.5).sp
+                                ),
+                                color = Color.White
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = onChoosePhoto,
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = activeTheme.primaryAccent,
+                                        contentColor = activeTheme.onPrimaryAccent
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("studio_hero_choose_photo_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.GridView,
-                                        contentDescription = "Browse All Photos",
-                                        tint = NeonGreenAccent,
-                                        modifier = Modifier.size(20.dp)
+                                        imageVector = Icons.Default.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "All (${photos.size})",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = NeonGreenAccent
+                                        text = "Choose Photo",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onOpenDestination(StudioSubScreen.AI_MAGIC) },
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.Black.copy(alpha = 0.30f),
+                                        contentColor = Color.White
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("studio_hero_ai_magic_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = Color(0xFFD6C9FF),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "AI Magic",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1
                                     )
                                 }
                             }
                         }
+                    }
+                }
+            }
 
-                        items(photos.take(60), key = { it.id }) { item ->
-                            val isSelected = item.id == activePhoto?.id
-                            val thumbReq = remember(item.id, item.filePath) {
-                                PhotoImageProcessor.buildThumbnailRequest(context, item.filePath, 180, 180)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .border(
-                                        width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) NeonGreenAccent else DarkGraphiteBorder,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable {
-                                        selectedPhotoId = item.id
-                                        onSelectPhoto(item)
-                                    }
-                                    .testTag("studio_select_photo_${item.id}")
-                            ) {
-                                AsyncImage(
-                                    model = thumbReq,
-                                    contentDescription = item.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+            // 3. The 5 Core Creative Lab Destinations
+            StudioDestinationHeroTile(
+                title = "AI MAGIC",
+                subtitle = "15 smart enhancement, eraser & restoration tools",
+                badgeText = "15 TOOLS",
+                icon = Icons.Default.AutoAwesome,
+                coverPhoto = aiCover,
+                gradientColors = listOf(Color(0xFF3E2C8A), Color(0xFF8B72FF)),
+                accentColor = activeTheme.primaryAccent,
+                testTag = "studio_dest_ai_magic",
+                onClick = { onOpenDestination(StudioSubScreen.AI_MAGIC) }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StudioDestinationGridTile(
+                    title = "PHOTO\nEDITOR",
+                    subtitle = "Light, color & presets",
+                    icon = Icons.Default.Tune,
+                    coverPhoto = editorCover,
+                    gradientColors = listOf(Color(0xFF1E293B), Color(0xFF475569)),
+                    testTag = "studio_dest_photo_editor",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenDestination(StudioSubScreen.PHOTO_EDITOR) }
+                )
+                StudioDestinationGridTile(
+                    title = "CREATE\nDESIGN",
+                    subtitle = "Templates, frames & text",
+                    icon = Icons.Default.Palette,
+                    coverPhoto = designCover,
+                    gradientColors = listOf(Color(0xFF4C1D4B), Color(0xFF9D4E8C)),
+                    testTag = "studio_dest_create_design",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenDestination(StudioSubScreen.CREATE_DESIGN) }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StudioDestinationGridTile(
+                    title = "BATCH\nSTUDIO",
+                    subtitle = "Multi-photo workflows",
+                    icon = Icons.Default.Layers,
+                    coverPhoto = batchCover,
+                    gradientColors = listOf(Color(0xFF0F3D3E), Color(0xFF2B7A78)),
+                    testTag = "studio_dest_batch_studio",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenDestination(StudioSubScreen.BATCH_STUDIO) }
+                )
+                StudioDestinationGridTile(
+                    title = "MY\nCREATIONS",
+                    subtitle = if (creationsCount == 0) "Projects & exports" else "$creationsCount saved items",
+                    icon = Icons.Default.Collections,
+                    coverPhoto = creationsCover,
+                    gradientColors = listOf(Color(0xFF3B281E), Color(0xFF8C5B3C)),
+                    testTag = "studio_dest_my_creations",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenDestination(StudioSubScreen.MY_CREATIONS) }
+                )
+            }
+
+            // 4. Minimal Secondary Utility Strip (preserves all utilities, Vault & Trash cleanly)
+            HorizontalDivider(
+                color = activeTheme.borderStroke.copy(alpha = 0.6f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CompactLabLinkPill(
+                    label = "Utilities",
+                    icon = Icons.Default.Tune,
+                    activeTheme = activeTheme,
+                    testTag = "studio_open_utilities_button",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenDestination(StudioSubScreen.SMART_UTILITIES) }
+                )
+                CompactLabLinkPill(
+                    label = if (vaultPhotosCount > 0) "Vault ($vaultPhotosCount)" else "Vault",
+                    icon = Icons.Default.Lock,
+                    activeTheme = activeTheme,
+                    testTag = "studio_open_vault_button",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenDestination(StudioSubScreen.PRIVATE_VAULT) }
+                )
+                CompactLabLinkPill(
+                    label = if (trashedPhotosCount > 0) "Bin ($trashedPhotosCount)" else "Bin",
+                    icon = Icons.Default.DeleteSweep,
+                    activeTheme = activeTheme,
+                    testTag = "studio_open_trash_button",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenDestination(StudioSubScreen.RECYCLE_BIN) }
+                )
+            }
+        }
+
+        // Live Tool Search Overlay
+        AnimatedVisibility(
+            visible = isSearchOpen,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(activeTheme.background.copy(alpha = 0.98f))
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 720.dp)
+                        .align(Alignment.TopCenter),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = "Search AI tools, templates, editor...",
+                                    color = activeTheme.textSecondary
                                 )
-                                if (isSelected) {
-                                    Surface(
-                                        shape = RoundedCornerShape(bottomStart = 8.dp),
-                                        color = NeonGreenAccent,
-                                        modifier = Modifier.align(Alignment.TopEnd)
-                                    ) {
-                                        Text(
-                                            text = "ACTIVE",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 8.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = LocalCompleteUiTheme.current.onPrimaryAccent,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = activeTheme.primaryAccent
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear search",
+                                            tint = activeTheme.textSecondary
                                         )
                                     }
                                 }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = activeTheme.primaryAccent,
+                                unfocusedBorderColor = activeTheme.borderStroke,
+                                focusedTextColor = activeTheme.textPrimary,
+                                unfocusedTextColor = activeTheme.textPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("studio_tool_search_input")
+                        )
+                        IconButton(
+                            onClick = {
+                                searchQuery = ""
+                                isSearchOpen = false
+                            },
+                            modifier = Modifier.testTag("studio_tool_search_close")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close tool search",
+                                tint = activeTheme.textPrimary
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 110.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(filteredTools, key = { it.id }) { entry ->
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = activeTheme.surface,
+                                border = BorderStroke(1.dp, activeTheme.borderStroke),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        isSearchOpen = false
+                                        searchQuery = ""
+                                        onOpenDestination(entry.destination)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .background(
+                                                activeTheme.primaryAccent.copy(alpha = 0.14f),
+                                                RoundedCornerShape(12.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = entry.icon,
+                                            contentDescription = null,
+                                            tint = activeTheme.primaryAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = activeTheme.textPrimary
+                                        )
+                                        Text(
+                                            text = "${entry.category} • ${entry.subtitle}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = activeTheme.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = null,
+                                        tint = activeTheme.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        if (showPhotoPickerSheet) {
-            StudioPhotoPickerSheet(
-                photos = photos,
-                selectedIds = setOfNotNull(activePhoto?.id),
-                isMultiSelect = false,
-                title = "Select Photo for Studio",
-                onDismiss = { showPhotoPickerSheet = false },
-                onSelectSinglePhoto = { chosen ->
-                    selectedPhotoId = chosen.id
-                    onSelectPhoto(chosen)
-                    showPhotoPickerSheet = false
-                },
-                onPickFromDevice = {
-                    showPhotoPickerSheet = false
-                    onPickFromStorage()
-                },
-                onCaptureCamera = {
-                    showPhotoPickerSheet = false
-                    onCaptureCamera()
+@Composable
+private fun StudioDestinationHeroTile(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    icon: ImageVector,
+    coverPhoto: PhotoEntity?,
+    gradientColors: List<Color>,
+    accentColor: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(142.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (coverPhoto != null) {
+                val req = remember(coverPhoto.id, coverPhoto.filePath) {
+                    PhotoImageProcessor.buildThumbnailRequest(context, coverPhoto.filePath, 800, 380)
                 }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // 3. Section: Darkroom & Color (Uniform 3x2 Equal-Height Grid)
-        StudioSectionTitle(title = "Darkroom & Color", icon = Icons.Default.Palette)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StudioToolCardDetailed(
-                    title = "Exposure",
-                    description = "Brightness & contrast",
-                    icon = Icons.Default.Tune,
-                    accentColor = NeonGreenAccent,
-                    onClick = { onLaunchEditor(activePhoto, EditorToolTab.LIGHT) },
-                    testTag = "studio_card_edit_photo",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                StudioToolCardDetailed(
-                    title = "Crop & Rotate",
-                    description = "Aspect ratio & flip",
-                    icon = Icons.Default.Crop,
-                    accentColor = GoldAccent,
-                    onClick = { onLaunchEditor(activePhoto, EditorToolTab.CROP) },
-                    testTag = "studio_card_crop",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                AsyncImage(
+                    model = req,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                gradientColors[0].copy(alpha = if (coverPhoto != null) 0.90f else 1f),
+                                gradientColors[1].copy(alpha = if (coverPhoto != null) 0.62f else 0.92f)
+                            )
+                        )
+                    )
+            )
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StudioToolCardDetailed(
-                    title = "Color Balance",
-                    description = "Warmth, tint & color",
-                    icon = Icons.Default.Palette,
-                    accentColor = CyanAccent,
-                    onClick = { onLaunchEditor(activePhoto, EditorToolTab.COLOR) },
-                    testTag = "studio_card_color",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                StudioToolCardDetailed(
-                    title = "Film LUTs",
-                    description = "43 analog & cinema",
-                    icon = Icons.Default.Movie,
-                    accentColor = Color(0xFFEC4899),
-                    onClick = { onLaunchEditor(activePhoto, EditorToolTab.FILTERS) },
-                    testTag = "studio_card_filters",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StudioToolCardDetailed(
-                    title = "Vignette & Grain",
-                    description = "Shading & film grain",
-                    icon = Icons.Default.FilterVintage,
-                    accentColor = Color(0xFF22C55E),
-                    onClick = { onLaunchEditor(activePhoto, EditorToolTab.DETAIL) },
-                    testTag = "studio_card_creative_fx",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                StudioToolCardDetailed(
-                    title = "White Balance",
-                    description = "Kelvin & shadows",
-                    icon = Icons.Default.Memory,
-                    accentColor = Color(0xFFF43F5E),
-                    onClick = { onLaunchRawEditor(activePhoto) },
-                    testTag = "studio_card_raw",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 4. Section: Creative & Batch Studio (Balanced 2x2 Equal-Height Grid)
-        StudioSectionTitle(title = "Creative & Batch", icon = Icons.Default.AutoAwesomeMosaic)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StudioToolCardDetailed(
-                    title = "Collage",
-                    description = "Grid & bento layouts",
-                    icon = Icons.Default.AutoAwesomeMosaic,
-                    accentColor = NeonGreenAccent,
-                    onClick = onLaunchCollage,
-                    testTag = "studio_card_collage",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                StudioToolCardDetailed(
-                    title = "Batch Filters",
-                    description = "Bulk LUTs & resize",
-                    icon = Icons.Default.Layers,
-                    accentColor = CyanAccent,
-                    onClick = { onLaunchBatch(BatchActionMode.BATCH_EDIT) },
-                    testTag = "studio_card_batch",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StudioToolCardDetailed(
-                    title = "EXIF & Camera Frame",
-                    description = "Gallery mat & stamps",
-                    icon = Icons.Default.BrandingWatermark,
-                    accentColor = GoldAccent,
-                    onClick = { onOpenExifFrameStudio(activePhoto) },
-                    testTag = "studio_card_exif_frame",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                StudioToolCardDetailed(
-                    title = "Before / After",
-                    description = "Compare original edit",
-                    icon = Icons.Default.Compare,
-                    accentColor = Color(0xFF38BDF8),
-                    onClick = onOpenCompare,
-                    testTag = "studio_card_compare",
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 5. Section: Storage & Format Utilities (Smart Compression, Batch Resize, Format Converter, Duplicate Cleaner + Combine Screenshots)
-        StudioSectionTitle(title = "Storage & Format Utilities", icon = Icons.Default.Compress)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            StudioAiToolRow(
-                title = "Smart Image Compression",
-                subtitle = "Reduce photo file size up to 80% with adjustable quality & scale",
-                badge = "JPEG • WEBP • PNG",
-                isOnline = false,
-                icon = Icons.Default.Compress,
-                testTag = "studio_card_compress",
-                onClick = { onLaunchCompression(activePhoto) }
-            )
-            StudioAiToolRow(
-                title = "Batch Resize Studio",
-                subtitle = "Scale resolution by custom percentage (10%-100%) or 720p/1080p/2K presets",
-                badge = "RESIZE",
-                isOnline = false,
-                icon = Icons.Default.Crop,
-                testTag = "studio_storage_resize",
-                onClick = { onLaunchBatch(BatchActionMode.RESIZE_50) }
-            )
-            StudioAiToolRow(
-                title = "Batch Format Converter",
-                subtitle = "Convert multiple photos into JPEG, WebP, or lossless PNG with custom quality",
-                badge = "CONVERT",
-                isOnline = false,
-                icon = Icons.Default.Transform,
-                testTag = "studio_storage_convert",
-                onClick = { onLaunchBatch(BatchActionMode.CONVERT_JPEG) }
-            )
-            StudioAiToolRow(
-                title = "Storage & Duplicate Cleaner",
-                subtitle = "Scan similar bursts, duplicate files, and heavy (> 4 MB) masters",
-                badge = "CLEANER",
-                isOnline = false,
-                icon = Icons.Default.PieChart,
-                testTag = "studio_storage_analysis",
-                onClick = onLaunchStorageAnalysis
-            )
-            StudioAiToolRow(
-                title = "Combine Screenshots",
-                subtitle = "Stitch multiple screenshots vertically, horizontally, or in a grid",
-                badge = "STITCH",
-                isOnline = false,
-                icon = Icons.Default.Layers,
-                testTag = "studio_card_combine_screenshots",
-                onClick = onLaunchCombineScreenshots
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 6. Section: Privacy & Recycle Bin
-        StudioSectionTitle(title = "Privacy & Recycle Bin", icon = Icons.Default.Lock)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StudioToolCardDetailed(
-                title = "Private Vault",
-                description = if (vaultPhotosCount > 0) "$vaultPhotosCount locked" else "PIN protected gallery",
-                icon = Icons.Default.Lock,
-                accentColor = GoldAccent,
-                onClick = onLaunchVault,
-                testTag = "studio_card_vault",
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            StudioToolCardDetailed(
-                title = "Recycle Bin",
-                description = if (trashedPhotosCount > 0) "$trashedPhotosCount deleted" else "Empty recycle bin",
-                icon = Icons.Default.DeleteOutline,
-                accentColor = Color(0xFFEF4444),
-                onClick = onLaunchRecycleBin,
-                testTag = "studio_card_recycle_bin",
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // 7. Section: Recently Edited Photos
-        if (recentEdits.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .fillMaxSize()
+                    .padding(20.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.18f)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.4.sp
+                        ),
+                        color = Color.White
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .background(accentColor.copy(alpha = 0.30f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.40f), CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.History,
+                        imageVector = icon,
                         contentDescription = null,
-                        tint = NeonGreenAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Recent Studio Edits",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = TextWhite
-                    )
-                }
-                Text(
-                    text = "${recentEdits.size} Photos",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
-                )
-            }
-
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.testTag("studio_recent_edits_row")
-            ) {
-                items(recentEdits, key = { it.id }) { photo ->
-                    RecentEditItemCard(
-                        photo = photo,
-                        onClick = { onLaunchEditor(photo, EditorToolTab.LIGHT) }
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
@@ -805,108 +768,107 @@ fun StudioHomeScreen(
 }
 
 @Composable
-private fun StudioHomeHeaderBanner(
-    totalPhotosCount: Int,
-    editedCount: Int
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Studio",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold
-                ),
-                color = TextWhite
-            )
-
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color(0xFF22C55E).copy(alpha = 0.14f),
-                border = BorderStroke(
-                    1.dp,
-                    Color(0xFF22C55E).copy(alpha = 0.35f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF22C55E))
-                    )
-                    Text(
-                        text = "Ready",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = Color(0xFF22C55E)
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = "$totalPhotosCount Library Photos · $editedCount Studio Edits",
-            style = MaterialTheme.typography.labelMedium,
-            color = TextMuted
-        )
-    }
-}
-
-@Composable
-private fun StudioSectionTitle(title: String, icon: ImageVector) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = NeonGreenAccent,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold
-            ),
-            color = TextWhite
-        )
-    }
-}
-
-@Composable
-private fun StudioToolCardDetailed(
+private fun StudioDestinationGridTile(
     title: String,
-    description: String,
+    subtitle: String,
     icon: ImageVector,
-    accentColor: Color,
-    onClick: () -> Unit,
+    coverPhoto: PhotoEntity?,
+    gradientColors: List<Color>,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkGraphiteCard),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
         modifier = modifier
-            .heightIn(min = 68.dp)
-            .border(1.dp, DarkGraphiteBorder, RoundedCornerShape(16.dp))
+            .height(152.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (coverPhoto != null) {
+                val req = remember(coverPhoto.id, coverPhoto.filePath) {
+                    PhotoImageProcessor.buildThumbnailRequest(context, coverPhoto.filePath, 460, 420)
+                }
+                AsyncImage(
+                    model = req,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                gradientColors[0].copy(alpha = if (coverPhoto != null) 0.55f else 1f),
+                                gradientColors[1].copy(alpha = if (coverPhoto != null) 0.88f else 0.96f)
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(Color.White.copy(alpha = 0.20f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 20.sp
+                        ),
+                        color = Color.White
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactLabLinkPill(
+    label: String,
+    icon: ImageVector,
+    activeTheme: CompleteUiThemeSpec,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = activeTheme.surface,
+        border = BorderStroke(1.dp, activeTheme.borderStroke),
+        modifier = modifier
+            .height(48.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
@@ -914,203 +876,31 @@ private fun StudioToolCardDetailed(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(11.dp),
-                color = accentColor.copy(alpha = 0.14f),
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp
-                    ),
-                    color = TextWhite,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = TextMuted,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudioAiToolRow(
-    title: String,
-    subtitle: String,
-    badge: String,
-    isOnline: Boolean,
-    icon: ImageVector,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkGraphiteCard),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, DarkGraphiteBorder, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (isOnline) CyanAccent.copy(alpha = 0.16f) else NeonGreenDim,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (isOnline) CyanAccent else NeonGreenAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = TextWhite,
-                        maxLines = 1
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (isOnline) CyanAccent.copy(alpha = 0.18f) else NeonGreenDim
-                    ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = if (isOnline) CyanAccent else NeonGreenAccent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecentEditItemCard(
-    photo: PhotoEntity,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
-    val thumbReq = remember(photo.id, photo.filePath) {
-        PhotoImageProcessor.buildThumbnailRequest(context, photo.filePath, 220, 220)
-    }
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkGraphiteCard),
-        modifier = Modifier
-            .width(114.dp)
-            .border(1.dp, DarkGraphiteBorder, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("recent_edit_${photo.id}")
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-            ) {
-                AsyncImage(
-                    model = thumbReq,
-                    contentDescription = photo.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Surface(
-                    shape = RoundedCornerShape(bottomStart = 8.dp),
-                    color = Color.Black.copy(alpha = 0.72f),
-                    modifier = Modifier.align(Alignment.TopEnd)
-                ) {
-                    Text(
-                        text = photo.appliedFilter.take(8),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = NeonGreenAccent,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.padding(8.dp)) {
-                Text(
-                    text = photo.title,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = TextWhite,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = photo.resolutionText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = TextMuted,
-                    maxLines = 1
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = activeTheme.primaryAccent,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = activeTheme.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 /**
- * Reusable Full-Library Photo Picker Bottom Sheet for the Studio tab.
- * Supports both single-photo selection (Editor, RAW, EXIF Frame) and multi-photo selection
- * (Collage, Batch Filters, Batch Resize/Convert, Compression) with search, album filter chips,
+ * Reusable Full-Library Photo Picker Bottom Sheet for Studio 2.0 Creative Lab.
+ * Supports single-photo and multi-photo selection with search, album filter chips,
  * and direct device storage / camera import buttons.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1127,6 +917,7 @@ fun StudioPhotoPickerSheet(
     onPickFromDevice: (() -> Unit)? = null,
     onCaptureCamera: (() -> Unit)? = null
 ) {
+    val theme = LocalCompleteUiTheme.current
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
@@ -1162,8 +953,8 @@ fun StudioPhotoPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = DarkGraphiteCard,
-        contentColor = TextWhite
+        containerColor = theme.surface,
+        contentColor = theme.textPrimary
     ) {
         Column(
             modifier = Modifier
@@ -1173,7 +964,6 @@ fun StudioPhotoPickerSheet(
                 .testTag("studio_photo_picker_sheet"),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Sheet Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1183,7 +973,7 @@ fun StudioPhotoPickerSheet(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = TextWhite
+                        color = theme.textPrimary
                     )
                     Text(
                         text = if (isMultiSelect) {
@@ -1192,7 +982,7 @@ fun StudioPhotoPickerSheet(
                             "Tap any photo to load in Studio (${filteredPhotos.size} photos)"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = NeonGreenAccent
+                        color = theme.primaryAccent
                     )
                 }
 
@@ -1200,8 +990,8 @@ fun StudioPhotoPickerSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = LocalCompleteUiTheme.current.surfaceVariant,
-                            border = BorderStroke(1.dp, DarkGraphiteBorder),
+                            color = theme.surfaceVariant,
+                            border = BorderStroke(1.dp, theme.borderStroke),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .clickable {
@@ -1212,14 +1002,14 @@ fun StudioPhotoPickerSheet(
                             Text(
                                 text = "Select All",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = NeonGreenAccent,
+                                color = theme.primaryAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = LocalCompleteUiTheme.current.surfaceVariant,
-                            border = BorderStroke(1.dp, DarkGraphiteBorder),
+                            color = theme.surfaceVariant,
+                            border = BorderStroke(1.dp, theme.borderStroke),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .clickable { multiSelectedIds.clear() }
@@ -1227,19 +1017,18 @@ fun StudioPhotoPickerSheet(
                             Text(
                                 text = "Clear",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted,
+                                color = theme.textSecondary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
                 } else {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextWhite)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = theme.textPrimary)
                     }
                 }
             }
 
-            // Device Import & Camera Row (if callbacks provided)
             if (onPickFromDevice != null || onCaptureCamera != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1249,20 +1038,20 @@ fun StudioPhotoPickerSheet(
                         OutlinedButton(
                             onClick = onPickFromDevice,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, NeonGreenAccent.copy(alpha = 0.5f)),
-                            modifier = Modifier.weight(1f)
+                            border = BorderStroke(1.dp, theme.primaryAccent.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f).height(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AddPhotoAlternate,
                                 contentDescription = null,
-                                tint = NeonGreenAccent,
+                                tint = theme.primaryAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Import from Device",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = TextWhite
+                                color = theme.textPrimary
                             )
                         }
                     }
@@ -1270,26 +1059,26 @@ fun StudioPhotoPickerSheet(
                         OutlinedButton(
                             onClick = onCaptureCamera,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, DarkGraphiteBorder)
+                            border = BorderStroke(1.dp, theme.borderStroke),
+                            modifier = Modifier.height(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PhotoCamera,
                                 contentDescription = null,
-                                tint = NeonGreenAccent,
+                                tint = theme.primaryAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Camera",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = TextWhite
+                                color = theme.textPrimary
                             )
                         }
                     }
                 }
             }
 
-            // Search Input
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -1297,14 +1086,14 @@ fun StudioPhotoPickerSheet(
                     Text(
                         text = "Search by name, album, date, or tag...",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted
+                        color = theme.textSecondary
                     )
                 },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = null,
-                        tint = NeonGreenAccent,
+                        tint = theme.primaryAccent,
                         modifier = Modifier.size(18.dp)
                     )
                 },
@@ -1314,7 +1103,7 @@ fun StudioPhotoPickerSheet(
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Clear search",
-                                tint = TextMuted,
+                                tint = theme.textSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1323,15 +1112,14 @@ fun StudioPhotoPickerSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NeonGreenAccent,
-                    unfocusedBorderColor = DarkGraphiteBorder,
-                    focusedTextColor = TextWhite,
-                    unfocusedTextColor = TextWhite
+                    focusedBorderColor = theme.primaryAccent,
+                    unfocusedBorderColor = theme.borderStroke,
+                    focusedTextColor = theme.textPrimary,
+                    unfocusedTextColor = theme.textPrimary
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Album Filter Chips
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1340,8 +1128,8 @@ fun StudioPhotoPickerSheet(
                     val isSelected = selectedAlbumFilter == album
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (isSelected) NeonGreenAccent else LocalCompleteUiTheme.current.surfaceVariant,
-                        border = BorderStroke(1.dp, if (isSelected) NeonGreenAccent else DarkGraphiteBorder),
+                        color = if (isSelected) theme.primaryAccent else theme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (isSelected) theme.primaryAccent else theme.borderStroke),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable { selectedAlbumFilter = album }
@@ -1351,18 +1139,17 @@ fun StudioPhotoPickerSheet(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (isSelected) LocalCompleteUiTheme.current.onPrimaryAccent else TextWhite,
+                            color = if (isSelected) theme.onPrimaryAccent else theme.textPrimary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }
             }
 
-            // 3-Column Fast Thumbnail Grid
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1373,11 +1160,7 @@ fun StudioPhotoPickerSheet(
                     key = { it.id },
                     contentType = { "studio_picker_thumb" }
                 ) { item ->
-                    val isSelected = if (isMultiSelect) {
-                        item.id in multiSelectedIds
-                    } else {
-                        item.id in selectedIds
-                    }
+                    val isSelected = if (isMultiSelect) item.id in multiSelectedIds else item.id in selectedIds
                     val thumbReq = remember(item.id, item.filePath) {
                         PhotoImageProcessor.buildThumbnailRequest(context, item.filePath, 260, 260)
                     }
@@ -1385,19 +1168,16 @@ fun StudioPhotoPickerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .border(
                                 width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) NeonGreenAccent else DarkGraphiteBorder,
-                                shape = RoundedCornerShape(12.dp)
+                                color = if (isSelected) theme.primaryAccent else theme.borderStroke,
+                                shape = RoundedCornerShape(10.dp)
                             )
                             .clickable {
                                 if (isMultiSelect) {
-                                    if (item.id in multiSelectedIds) {
-                                        multiSelectedIds.remove(item.id)
-                                    } else if (multiSelectedIds.size < maxSelection) {
-                                        multiSelectedIds.add(item.id)
-                                    }
+                                    if (item.id in multiSelectedIds) multiSelectedIds.remove(item.id)
+                                    else if (multiSelectedIds.size < maxSelection) multiSelectedIds.add(item.id)
                                 } else {
                                     onSelectSinglePhoto(item)
                                 }
@@ -1410,41 +1190,19 @@ fun StudioPhotoPickerSheet(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-
-                        // Bottom title gradient
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
-                                    )
-                                )
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
                         if (isSelected) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(6.dp)
                                     .size(22.dp)
-                                    .background(NeonGreenAccent, CircleShape),
+                                    .background(theme.primaryAccent, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Selected",
-                                    tint = LocalCompleteUiTheme.current.onPrimaryAccent,
+                                    tint = theme.onPrimaryAccent,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }
@@ -1453,22 +1211,21 @@ fun StudioPhotoPickerSheet(
                 }
             }
 
-            // Confirm Multi-Select Footer Button
             if (isMultiSelect) {
                 Button(
                     onClick = {
-                        val chosen = photos.filter { it.id in multiSelectedIds }
-                        onConfirmMultiSelect(chosen)
+                        onConfirmMultiSelect(photos.filter { it.id in multiSelectedIds })
                     },
                     enabled = multiSelectedIds.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonGreenAccent,
-                        contentColor = LocalCompleteUiTheme.current.onPrimaryAccent
+                        containerColor = theme.primaryAccent,
+                        contentColor = theme.onPrimaryAccent
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                        .height(48.dp)
+                        .padding(bottom = 8.dp)
                         .testTag("studio_picker_confirm_multi_button")
                 ) {
                     Icon(
@@ -1486,4 +1243,3 @@ fun StudioPhotoPickerSheet(
         }
     }
 }
-
