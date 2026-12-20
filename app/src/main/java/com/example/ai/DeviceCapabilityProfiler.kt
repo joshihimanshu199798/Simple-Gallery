@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.PowerManager
+import android.os.StatFs
 
 enum class DevicePerformanceTier(
     val label: String,
@@ -47,12 +49,24 @@ data class DeviceAiCapabilities(
     val supportsGpuAccelerator: Boolean,
     val isOnUnmeteredWifi: Boolean,
     val hasInternetConnection: Boolean,
-    val activeNetworkSummary: String
+    val activeNetworkSummary: String,
+    val freeStorageMb: Long = 2048L,
+    val isPowerSaveMode: Boolean = false,
+    val isThermalThrottled: Boolean = false
 ) {
     fun canRunModelComfortably(minTier: DevicePerformanceTier, estimatedRamMb: Int): Boolean {
         val tierOk = tier.ordinal >= minTier.ordinal
         val memOk = !isLowRamDevice && availableRamMb >= (estimatedRamMb * 2L + 96L)
-        return tierOk && memOk
+        return tierOk && memOk && !isThermalThrottled
+    }
+
+    fun shouldThrottleBackgroundAi(): Boolean {
+        return isPowerSaveMode || isThermalThrottled || availableRamMb < 220L
+    }
+
+    fun hasStorageForModel(modelSizeBytes: Long): Boolean {
+        val requiredMb = (modelSizeBytes / (1024L * 1024L)) + 64L
+        return freeStorageMb >= requiredMb
     }
 }
 
@@ -88,6 +102,21 @@ object DeviceCapabilityProfiler {
         // OpenGL ES 3.0+ is required for stable LiteRT GPU shader acceleration
         val supportsGpu = glesVersion >= 0x30000 && !isLowRam && totalRamMb >= 3200L
 
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val isPowerSave = runCatching { pm?.isPowerSaveMode == true }.getOrDefault(false)
+        val isThermalThrottled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                (pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE) >= PowerManager.THERMAL_STATUS_MODERATE
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        val freeStorageMb = runCatching {
+            val stat = StatFs(context.noBackupFilesDir.absolutePath)
+            (stat.availableBlocksLong * stat.blockSizeLong) / (1024L * 1024L)
+        }.getOrDefault(2048L)
+
         val (hasNet, isUnmetered, netSummary) = inspectNetwork(context)
         val tier = classifyTier(totalRamMb, isLowRam, cpuCores)
 
@@ -102,7 +131,10 @@ object DeviceCapabilityProfiler {
             supportsGpuAccelerator = supportsGpu,
             isOnUnmeteredWifi = isUnmetered,
             hasInternetConnection = hasNet,
-            activeNetworkSummary = netSummary
+            activeNetworkSummary = netSummary,
+            freeStorageMb = freeStorageMb,
+            isPowerSaveMode = isPowerSave,
+            isThermalThrottled = isThermalThrottled
         )
     }
 

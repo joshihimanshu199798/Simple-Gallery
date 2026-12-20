@@ -1,11 +1,11 @@
 package com.example.ai
 
 import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.example.ai.neural.NeuralIntelligenceCore
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment
@@ -16,8 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.FloatBuffer
@@ -48,11 +46,10 @@ data class NeuralImageOutput(
  */
 object OnDeviceNeuralInferenceEngine {
 
-    private val inferenceMutex = Mutex()
     private val liteRtExecutor = Executors.newSingleThreadExecutor()
     private val liteRtDispatcher = liteRtExecutor.asCoroutineDispatcher()
     private val liteRtEnv by lazy { Environment.create() }
-    private val ortEnv by lazy { OrtEnvironment.getEnvironment() }
+    private val ortEnv get() = NeuralIntelligenceCore.sharedOrtEnv
 
     private fun buildLiteRtOptions(
         context: Context,
@@ -136,7 +133,7 @@ object OnDeviceNeuralInferenceEngine {
         if (!DeviceCapabilityProfiler.hasMemoryHeadroom(context, spec.estimatedRamMb)) {
             return null
         }
-        return inferenceMutex.withLock {
+        return NeuralIntelligenceCore.withExclusiveModelExecution {
             when (spec.id) {
                 "u2netp_onnx" -> runU2NetOnnx(modelFile, source, capabilities)
                 "selfie_segmenter_fp16" -> runSelfieSegmenterLiteRt(context, spec, modelFile, source, capabilities)
@@ -339,7 +336,7 @@ object OnDeviceNeuralInferenceEngine {
         capabilities: DeviceAiCapabilities
     ): NeuralImageOutput? {
         if (!DeviceCapabilityProfiler.hasMemoryHeadroom(context, spec.estimatedRamMb)) return null
-        return inferenceMutex.withLock {
+        return NeuralIntelligenceCore.withExclusiveModelExecution {
             withContext(liteRtDispatcher) {
                 currentCoroutineContext().ensureActive()
                 runCatching {
@@ -418,7 +415,7 @@ object OnDeviceNeuralInferenceEngine {
         onProgress: ((Float) -> Unit)? = null
     ): NeuralImageOutput? {
         if (!DeviceCapabilityProfiler.hasMemoryHeadroom(context, spec.estimatedRamMb)) return null
-        return inferenceMutex.withLock {
+        return NeuralIntelligenceCore.withExclusiveModelExecution {
             withContext(Dispatchers.Default) {
                 currentCoroutineContext().ensureActive()
                 val sessionOpts = OrtSession.SessionOptions().apply {

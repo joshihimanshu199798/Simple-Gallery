@@ -59,7 +59,8 @@ data class FaceIndexingUiState(
  *
  * - Runs ML Kit offline Face Detection (bundled, 100% free, zero cloud uploads).
  * - Aligns faces using 5 landmarks to 112x112 and extracts embeddings via Apache-2.0 SFace ONNX
- *   (automatically downloaded only over unmetered Wi-Fi) with an isolated offline fallback descriptor.
+ *   when explicitly downloaded by the user, with an isolated offline fallback descriptor.
+ * - Never auto-downloads large neural models without explicit user approval.
  * - Incremental & resumable via Room `face_index_status`.
  * - Battery-aware (yields when low battery / power-saver) and memory-aware (bounded decodes, recycling).
  * - Conservative matching: never merges uncertain identities automatically and honors manual exclusions.
@@ -86,29 +87,13 @@ class BackgroundFaceIndexer(
     }
 
     /**
-     * Silently triggers unmetered Wi-Fi provisioning for the optimal free Apache-2.0 SFace model.
-     * Never downloads over mobile data.
+     * Initializes the local model catalog without silently downloading large model files.
+     * Large optional models (SFace 9.9 MB / 38.7 MB) are only downloaded after explicit
+     * user approval in the AI Model Manager.
      */
     fun maybeProvisionFreeFaceModelOnWifi() {
         runCatching {
             FreeModelManager.ensureInitialized(appContext)
-            if (FaceEmbeddingEngine.isNeuralModelReady(appContext)) return
-            val caps = DeviceCapabilityProfiler.profile(appContext)
-            if (!caps.isOnUnmeteredWifi) return
-            val modelId = if (caps.canRunModelComfortably(
-                    minTier = com.example.ai.DevicePerformanceTier.MID_RANGE,
-                    estimatedRamMb = 96
-                )
-            ) {
-                FaceEmbeddingEngine.MODEL_SFACE_FP32
-            } else {
-                FaceEmbeddingEngine.MODEL_SFACE_INT8
-            }
-            FreeModelManager.startOrResumeDownload(
-                context = appContext,
-                modelId = modelId,
-                allowMeteredCellular = false
-            )
         }
     }
 
@@ -196,7 +181,8 @@ class BackgroundFaceIndexer(
                         currentCoroutineContext().ensureActive()
                     }
 
-                    if (isBatteryConstrained() || isMemoryLow()) {
+                    val caps = DeviceCapabilityProfiler.profile(appContext)
+                    if (isBatteryConstrained() || isMemoryLow() || caps.shouldThrottleBackgroundAi()) {
                         // Gracefully pause; progress is persisted per-photo so the next run resumes here
                         break
                     }

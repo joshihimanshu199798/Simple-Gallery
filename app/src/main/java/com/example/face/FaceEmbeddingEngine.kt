@@ -1,12 +1,12 @@
 package com.example.face
 
 import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import com.example.ai.DeviceCapabilityProfiler
 import com.example.ai.FreeModelManager
+import com.example.ai.neural.NeuralIntelligenceCore
 import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.abs
@@ -42,9 +42,6 @@ object FaceEmbeddingEngine {
 
     @Volatile
     private var cachedSession: OrtSession? = null
-
-    @Volatile
-    private var ortEnv: OrtEnvironment? = null
 
     private val sessionLock = Any()
 
@@ -101,7 +98,7 @@ object FaceEmbeddingEngine {
 
     private fun runSfaceOnnx(modelFile: File, modelId: String, faceBitmap: Bitmap): FloatArray? {
         synchronized(sessionLock) {
-            val env = ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
+            val env = NeuralIntelligenceCore.sharedOrtEnv
             val session = if (cachedModelId == modelId && cachedSession != null) {
                 cachedSession!!
             } else {
@@ -110,9 +107,13 @@ object FaceEmbeddingEngine {
                     setIntraOpNumThreads(2)
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
                 }
-                env.createSession(modelFile.absolutePath, opts).also {
-                    cachedSession = it
-                    cachedModelId = modelId
+                try {
+                    env.createSession(modelFile.absolutePath, opts).also {
+                        cachedSession = it
+                        cachedModelId = modelId
+                    }
+                } finally {
+                    opts.close()
                 }
             }
 

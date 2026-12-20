@@ -32,13 +32,62 @@ object MemoryCollectionEngine {
 
     fun buildCollections(
         photos: List<PhotoEntity>,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        intelligenceByPhotoId: Map<Long, PhotoIntelligenceEntity> = emptyMap()
     ): List<MemoryCollection> {
         if (photos.isEmpty()) return emptyList()
 
         val sorted = photos.sortedByDescending { it.dateTaken }
         val nonScreenshots = sorted.filterNot { it.isScreenshot() }
         val source = if (nonScreenshots.isNotEmpty()) nonScreenshots else sorted
+
+        fun selectBestCoverPath(items: List<PhotoEntity>): String {
+            if (intelligenceByPhotoId.isEmpty() || items.size <= 1) return items.first().filePath
+            val best = items.maxWithOrNull(
+                compareBy<PhotoEntity> {
+                    val info = intelligenceByPhotoId[it.id]
+                    info != null && !info.isBlurry
+                }.thenBy {
+                    intelligenceByPhotoId[it.id]?.qualityScore ?: -1f
+                }.thenBy {
+                    it.dateTaken
+                }
+            )
+            return (best ?: items.first()).filePath
+        }
+
+        fun filterNearDuplicateBursts(items: List<PhotoEntity>): List<PhotoEntity> {
+            if (intelligenceByPhotoId.isEmpty() || items.size <= 2) return items
+            val kept = ArrayList<PhotoEntity>(items.size)
+            val keptHashes = ArrayList<Long>(items.size)
+            for (photo in items) {
+                val info = intelligenceByPhotoId[photo.id]
+                if (info == null) {
+                    kept.add(photo)
+                    continue
+                }
+                val dupIdx = keptHashes.indexOfFirst {
+                    com.example.ai.neural.NeuralIntelligenceCore.hammingDistance(it, info.dHash) <=
+                        com.example.ai.neural.NeuralIntelligenceCore.EXACT_OR_NEAR_DUPLICATE_HAMMING
+                }
+                if (dupIdx < 0) {
+                    kept.add(photo)
+                    keptHashes.add(info.dHash)
+                } else {
+                    // Replace kept near-duplicate if this frame is sharper/higher quality
+                    val prevInfo = intelligenceByPhotoId[kept[dupIdx].id]
+                    if (prevInfo != null && (
+                            (!info.isBlurry && prevInfo.isBlurry) ||
+                                (info.isBlurry == prevInfo.isBlurry && info.qualityScore > prevInfo.qualityScore)
+                            )
+                    ) {
+                        kept[dupIdx] = photo
+                        keptHashes[dupIdx] = info.dHash
+                    }
+                }
+            }
+            return if (kept.isNotEmpty()) kept else items
+        }
 
         val nowCal = Calendar.getInstance().apply { timeInMillis = nowMs }
         val currentYear = nowCal.get(Calendar.YEAR)
@@ -49,12 +98,14 @@ object MemoryCollectionEngine {
         val collections = mutableListOf<MemoryCollection>()
 
         // 1. On This Day (same month/day from previous years)
-        val onThisDayPhotos = source.filter { photo ->
-            val cal = Calendar.getInstance().apply { timeInMillis = photo.dateTaken }
-            cal.get(Calendar.MONTH) == currentMonth &&
-                cal.get(Calendar.DAY_OF_MONTH) == currentDayOfMonth &&
-                cal.get(Calendar.YEAR) < currentYear
-        }
+        val onThisDayPhotos = filterNearDuplicateBursts(
+            source.filter { photo ->
+                val cal = Calendar.getInstance().apply { timeInMillis = photo.dateTaken }
+                cal.get(Calendar.MONTH) == currentMonth &&
+                    cal.get(Calendar.DAY_OF_MONTH) == currentDayOfMonth &&
+                    cal.get(Calendar.YEAR) < currentYear
+            }
+        )
         if (onThisDayPhotos.isNotEmpty()) {
             val yearsAgo = onThisDayPhotos
                 .map {
@@ -75,14 +126,16 @@ object MemoryCollectionEngine {
                     title = "On This Day",
                     subtitle = sub,
                     photos = onThisDayPhotos,
-                    coverPhotoPath = onThisDayPhotos.first().filePath
+                    coverPhotoPath = selectBestCoverPath(onThisDayPhotos)
                 )
             )
         }
 
         // 2. This Week (last 7 days)
         val sevenDaysAgo = nowMs - 7L * 86_400_000L
-        val thisWeekPhotos = source.filter { it.dateTaken in sevenDaysAgo..nowMs }
+        val thisWeekPhotos = filterNearDuplicateBursts(
+            source.filter { it.dateTaken in sevenDaysAgo..nowMs }
+        )
         if (thisWeekPhotos.isNotEmpty()) {
             collections.add(
                 MemoryCollection(
@@ -91,7 +144,7 @@ object MemoryCollectionEngine {
                     title = "This Week",
                     subtitle = "${thisWeekPhotos.size} captured in the past 7 days",
                     photos = thisWeekPhotos,
-                    coverPhotoPath = thisWeekPhotos.first().filePath
+                    coverPhotoPath = selectBestCoverPath(thisWeekPhotos)
                 )
             )
         }
@@ -106,23 +159,25 @@ object MemoryCollectionEngine {
                     title = "Favorite Highlights",
                     subtitle = "${favPhotos.size} starred moment${if (favPhotos.size == 1) "" else "s"}",
                     photos = favPhotos,
-                    coverPhotoPath = favPhotos.first().filePath
+                    coverPhotoPath = selectBestCoverPath(favPhotos)
                 )
             )
         }
 
         // 4. Travel Memories (real album/tag/location signals only)
-        val travelPhotos = source.filter { photo ->
-            photo.albumName.contains("Travel", ignoreCase = true) ||
-                photo.albumName.contains("Trip", ignoreCase = true) ||
-                photo.albumName.contains("Vacation", ignoreCase = true) ||
-                photo.tagList.any {
-                    it.equals("Travel", ignoreCase = true) ||
-                        it.equals("Trip", ignoreCase = true) ||
-                        it.equals("Vacation", ignoreCase = true) ||
-                        it.equals("Coastal", ignoreCase = true)
-                }
-        }
+        val travelPhotos = filterNearDuplicateBursts(
+            source.filter { photo ->
+                photo.albumName.contains("Travel", ignoreCase = true) ||
+                    photo.albumName.contains("Trip", ignoreCase = true) ||
+                    photo.albumName.contains("Vacation", ignoreCase = true) ||
+                    photo.tagList.any {
+                        it.equals("Travel", ignoreCase = true) ||
+                            it.equals("Trip", ignoreCase = true) ||
+                            it.equals("Vacation", ignoreCase = true) ||
+                            it.equals("Coastal", ignoreCase = true)
+                    }
+            }
+        )
         if (travelPhotos.size >= 2) {
             collections.add(
                 MemoryCollection(
@@ -131,13 +186,13 @@ object MemoryCollectionEngine {
                     title = "Travel Memories",
                     subtitle = "${travelPhotos.size} journey photo${if (travelPhotos.size == 1) "" else "s"}",
                     photos = travelPhotos,
-                    coverPhotoPath = travelPhotos.first().filePath
+                    coverPhotoPath = selectBestCoverPath(travelPhotos)
                 )
             )
         }
 
-        // 5. Recently Captured (latest 18 items)
-        val recentPhotos = source.take(18)
+        // 5. Recently Captured (latest 18 items, deduplicated across burst shots)
+        val recentPhotos = filterNearDuplicateBursts(source.take(32)).take(18)
         if (recentPhotos.size >= 2) {
             collections.add(
                 MemoryCollection(
@@ -146,7 +201,7 @@ object MemoryCollectionEngine {
                     title = "Recently Captured",
                     subtitle = "Latest ${recentPhotos.size} moments in your library",
                     photos = recentPhotos,
-                    coverPhotoPath = recentPhotos.first().filePath
+                    coverPhotoPath = selectBestCoverPath(recentPhotos)
                 )
             )
         }
@@ -169,7 +224,7 @@ object MemoryCollectionEngine {
                         title = label,
                         subtitle = "${monthPhotos.size} memories",
                         photos = monthPhotos,
-                        coverPhotoPath = monthPhotos.first().filePath
+                        coverPhotoPath = selectBestCoverPath(monthPhotos)
                     )
                 )
             }
@@ -190,7 +245,7 @@ object MemoryCollectionEngine {
                         title = "$year Recap",
                         subtitle = "${yearPhotos.size} moments preserved",
                         photos = yearPhotos,
-                        coverPhotoPath = yearPhotos.first().filePath
+                        coverPhotoPath = selectBestCoverPath(yearPhotos)
                     )
                 )
             }

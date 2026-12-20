@@ -137,7 +137,8 @@ object SmartSearchEngine {
     fun matches(
         photo: PhotoEntity,
         parsed: ParsedQuery,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        intelligence: PhotoIntelligenceEntity? = null
     ): Boolean {
         if (parsed.rawQuery.isEmpty()) return true
 
@@ -155,14 +156,18 @@ object SmartSearchEngine {
         if (parsed.wantsFavorites && !photo.isFavorite) return false
         if (parsed.wantsEdited && !photo.matchesCategory("Edited")) return false
         if (parsed.wantsLargeFiles && photo.sizeBytes < LARGE_FILE_THRESHOLD_BYTES) return false
-        if (parsed.wantsDocuments && !photo.matchesCategory("Receipts")) return false
+        if (parsed.wantsDocuments) {
+            val docByIntelligence = intelligence?.isScreenshotOrDoc == true && !photo.isScreenshot()
+            if (!photo.matchesCategory("Receipts") && !docByIntelligence) return false
+        }
         if (parsed.wantsSelfies && !photo.matchesCategory("Selfies")) return false
         if (parsed.wantsLowResOrBlurry) {
+            val isBlurryByVision = intelligence?.isBlurry == true
             val isLowRes = photo.width > 0 && photo.height > 0 &&
                 (photo.width.toLong() * photo.height.toLong()) <= LOW_RES_BLUR_HEURISTIC_PX
             val taggedBlurry = photo.tags.contains("blur", ignoreCase = true) ||
                 photo.notes.contains("blur", ignoreCase = true)
-            if (!isLowRes && !taggedBlurry) return false
+            if (!isBlurryByVision && !isLowRes && !taggedBlurry) return false
         }
 
         if (parsed.wantsToday) {
@@ -207,6 +212,9 @@ object SmartSearchEngine {
             append(photo.locationTag).append(' ')
             append(photo.cameraModel).append(' ')
             append(photo.notes)
+            if (intelligence != null && intelligence.sceneLabels.isNotBlank()) {
+                append(' ').append(intelligence.sceneLabels.replace(',', ' '))
+            }
         }.lowercase(Locale.US)
 
         return parsed.keywords.all { keyword -> searchable.contains(keyword) }

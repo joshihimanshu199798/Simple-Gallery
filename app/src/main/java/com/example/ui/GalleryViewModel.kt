@@ -318,10 +318,23 @@ class GalleryViewModel(
     val smartAlbums: StateFlow<List<AlbumSummary>> = repository.smartAlbumsSummaryFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val memoryCollections: StateFlow<List<MemoryCollection>> = allVisiblePhotos
-        .combine(MutableStateFlow(Unit)) { photos, _ ->
-            MemoryCollectionEngine.buildCollections(photos)
-        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val photoIntelligenceById: StateFlow<Map<Long, com.example.data.PhotoIntelligenceEntity>> =
+        repository.photoIntelligenceFlow
+            .combine(MutableStateFlow(Unit)) { list, _ ->
+                list.associateBy { it.photoId }
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val memoryCollections: StateFlow<List<MemoryCollection>> = combine(
+        allVisiblePhotos,
+        photoIntelligenceById
+    ) { photos, intelMap ->
+        MemoryCollectionEngine.buildCollections(
+            photos = photos,
+            intelligenceByPhotoId = intelMap
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val memories: StateFlow<List<MemoryEntryEntity>> = repository.memoriesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -382,8 +395,9 @@ class GalleryViewModel(
 
     val filteredPhotos: StateFlow<List<PhotoEntity>> = combine(
         allVisiblePhotos,
-        _filterState
-    ) { photos, filter ->
+        _filterState,
+        photoIntelligenceById
+    ) { photos, filter, intelMap ->
         val query = filter.searchQuery.trim().lowercase()
         val hasAlbumFilter = filter.selectedAlbumName != null
         val hasTagFilter = filter.selectedTag != "All" && filter.selectedTag.isNotBlank()
@@ -420,7 +434,11 @@ class GalleryViewModel(
 
                 val matchesTag = !hasTagFilter || photo.matchesCategory(filter.selectedTag)
 
-                val matchesSearch = parsedSearch == null || SmartSearchEngine.matches(photo, parsedSearch)
+                val matchesSearch = parsedSearch == null || SmartSearchEngine.matches(
+                    photo = photo,
+                    parsed = parsedSearch,
+                    intelligence = intelMap[photo.id]
+                )
 
                 matchesAlbum && matchesTag && matchesSearch
             }
@@ -489,6 +507,7 @@ class GalleryViewModel(
             try {
                 repository.ensureSeeded()
                 repository.syncDeviceMediaStorePhotos()
+                repository.runBackgroundPhotoIntelligence()
                 repository.runAutomaticFaceIndexing()
             } catch (_: Throwable) {
             }
@@ -508,6 +527,17 @@ class GalleryViewModel(
     }
 
     private var faceIndexJob: Job? = null
+    private var intelligenceIndexJob: Job? = null
+
+    fun triggerBackgroundPhotoIntelligence() {
+        if (intelligenceIndexJob?.isActive == true) return
+        intelligenceIndexJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.runBackgroundPhotoIntelligence()
+            } catch (_: Throwable) {
+            }
+        }
+    }
 
     fun triggerBackgroundFaceIndexing() {
         if (faceIndexJob?.isActive == true) return
@@ -570,6 +600,7 @@ class GalleryViewModel(
                     }
                 }
                 if (added > 0) {
+                    triggerBackgroundPhotoIntelligence()
                     triggerBackgroundFaceIndexing()
                 }
             } finally {

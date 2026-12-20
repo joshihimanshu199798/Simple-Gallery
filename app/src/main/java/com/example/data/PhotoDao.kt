@@ -274,5 +274,27 @@ interface PhotoDao {
 
     @Query("DELETE FROM creative_projects WHERE id = :id")
     suspend fun deleteCreativeProjectById(id: Long)
+
+    // On-device Neural Intelligence Core metadata DAO operations
+    @Query("SELECT * FROM photo_intelligence")
+    fun observeAllPhotoIntelligence(): Flow<List<PhotoIntelligenceEntity>>
+
+    @Query("SELECT * FROM photo_intelligence")
+    suspend fun getAllPhotoIntelligenceOnce(): List<PhotoIntelligenceEntity>
+
+    @Query("SELECT * FROM photo_intelligence WHERE photoId IN (:ids)")
+    suspend fun getPhotoIntelligenceForIds(ids: List<Long>): List<PhotoIntelligenceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPhotoIntelligence(item: PhotoIntelligenceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPhotoIntelligenceBatch(items: List<PhotoIntelligenceEntity>)
+
+    @Query("DELETE FROM photo_intelligence WHERE photoId IN (:photoIds)")
+    suspend fun deletePhotoIntelligenceForPhotos(photoIds: List<Long>)
+
+    @Query("DELETE FROM photo_intelligence WHERE photoId NOT IN (SELECT id FROM photos)")
+    suspend fun pruneOrphanedPhotoIntelligence(): Int
 }
 

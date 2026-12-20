@@ -35,6 +35,9 @@ class GalleryRepository(
     private val syncMutex = Mutex()
     val faceIndexer = com.example.face.BackgroundFaceIndexer(context, photoDao)
     val faceIndexingUiState: kotlinx.coroutines.flow.StateFlow<com.example.face.FaceIndexingUiState> = faceIndexer.uiState
+    val photoIntelligenceIndexer = com.example.ai.neural.BackgroundPhotoIntelligenceIndexer(context, photoDao)
+    val photoIntelligenceStatus: kotlinx.coroutines.flow.StateFlow<com.example.ai.neural.PhotoIntelligenceStatus> =
+        photoIntelligenceIndexer.status
     val deviceImagePathsFlow: Flow<List<String>> = mediaStoreRepository.observeImageFilePaths()
 
     suspend fun getDeviceImageFilePaths(preferContentUri: Boolean = true): List<String> {
@@ -70,11 +73,14 @@ class GalleryRepository(
     val visiblePersonsFlow: Flow<List<PersonClusterEntity>> = photoDao.observeVisiblePersons()
     val faceTagsFlow: Flow<List<PhotoFaceTagEntity>> = photoDao.observeAllFaceTags()
     val creativeProjectsFlow: Flow<List<CreativeProjectEntity>> = photoDao.observeCreativeProjects()
+    val photoIntelligenceFlow: Flow<List<PhotoIntelligenceEntity>> = photoDao.observeAllPhotoIntelligence()
 
     val albumsSummaryFlow: Flow<List<AlbumSummary>> = combine(
         visiblePhotosFlow,
-        customAlbumsFlow
-    ) { photos, customAlbums ->
+        customAlbumsFlow,
+        photoIntelligenceFlow
+    ) { photos, customAlbums, intelligenceList ->
+        val intelById = intelligenceList.associateBy { it.photoId }
         val grouped = photos.groupBy { it.albumName }
         val allAlbumNames = (grouped.keys + customAlbums.map { it.name }).distinct()
         val customDescriptions = customAlbums.associateBy { it.name }
@@ -82,13 +88,27 @@ class GalleryRepository(
         allAlbumNames.map { name ->
             val albumPhotos = grouped[name].orEmpty().sortedByDescending { it.dateTaken }
             val latest = albumPhotos.firstOrNull()
+            val bestCover = if (intelById.isNotEmpty() && albumPhotos.size > 1) {
+                albumPhotos.maxWithOrNull(
+                    compareBy<PhotoEntity> {
+                        val info = intelById[it.id]
+                        info != null && !info.isBlurry
+                    }.thenBy {
+                        intelById[it.id]?.qualityScore ?: -1f
+                    }.thenBy {
+                        it.dateTaken
+                    }
+                )
+            } else {
+                latest
+            }
             AlbumSummary(
                 name = name,
                 description = customDescriptions[name]?.description?.ifBlank {
                     defaultAlbumDescription(name)
                 } ?: defaultAlbumDescription(name),
                 photoCount = albumPhotos.size,
-                coverFilePath = latest?.filePath,
+                coverFilePath = bestCover?.filePath ?: latest?.filePath,
                 totalBytes = albumPhotos.sumOf { it.sizeBytes },
                 latestTimestamp = latest?.dateTaken
                     ?: customDescriptions[name]?.createdAt
@@ -696,6 +716,16 @@ class GalleryRepository(
 
     suspend fun runAutomaticFaceIndexing(): Int = withContext(Dispatchers.IO) {
         faceIndexer.indexPendingPhotos()
+    }
+
+    suspend fun runBackgroundPhotoIntelligence(): Int = withContext(Dispatchers.IO) {
+        photoIntelligenceIndexer.indexPendingPhotos()
+    }
+
+    suspend fun findDuplicateGroups(): List<com.example.ai.neural.DuplicatePhotoGroup> = withContext(Dispatchers.Default) {
+        val visibleIds = photoDao.getVisiblePhotosOnce().map { it.id }.toHashSet()
+        val records = photoDao.getAllPhotoIntelligenceOnce().filter { it.photoId in visibleIds }
+        com.example.ai.neural.NeuralIntelligenceCore.findDuplicateGroups(records)
     }
 
     suspend fun renamePerson(personId: Long, newName: String) {

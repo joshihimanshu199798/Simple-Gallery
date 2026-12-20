@@ -18,9 +18,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FaceEmbeddingEntity::class,
         FaceIndexStatusEntity::class,
         FaceExclusionEntity::class,
-        CreativeProjectEntity::class
+        CreativeProjectEntity::class,
+        PhotoIntelligenceEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class GalleryDatabase : RoomDatabase() {
@@ -141,6 +142,40 @@ abstract class GalleryDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration adding persistent on-device visual intelligence metadata
+         * (`photo_intelligence`) for quality scoring, perceptual duplicate grouping, compact
+         * visual embeddings, and conservative scene/document search without modifying any
+         * existing user photos, albums, memories, or people.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_intelligence` (
+                        `photoId` INTEGER PRIMARY KEY NOT NULL,
+                        `dateTaken` INTEGER NOT NULL,
+                        `dHash` INTEGER NOT NULL,
+                        `visualEmbeddingBlob` BLOB NOT NULL,
+                        `qualityScore` REAL NOT NULL,
+                        `sharpness` REAL NOT NULL,
+                        `exposureScore` REAL NOT NULL,
+                        `noiseLevel` REAL NOT NULL,
+                        `isBlurry` INTEGER NOT NULL,
+                        `sceneLabels` TEXT NOT NULL,
+                        `isScreenshotOrDoc` INTEGER NOT NULL,
+                        `modelId` TEXT NOT NULL,
+                        `analyzedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_intelligence_dateTaken` ON `photo_intelligence` (`dateTaken`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_intelligence_dHash` ON `photo_intelligence` (`dHash`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_intelligence_isBlurry` ON `photo_intelligence` (`isBlurry`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_intelligence_qualityScore` ON `photo_intelligence` (`qualityScore`)")
+            }
+        }
+
         fun getInstance(context: Context): GalleryDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -148,7 +183,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     GalleryDatabase::class.java,
                     "simple_gallery_local.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()
                 INSTANCE = instance
