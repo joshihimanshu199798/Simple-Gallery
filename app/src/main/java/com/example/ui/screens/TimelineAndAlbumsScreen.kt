@@ -250,7 +250,9 @@ fun TimelineScreen(
     personClusters: List<PersonClusterEntity> = emptyList(),
     onOpenQuickClean: () -> Unit = {},
     onOpenSearchOverlay: () -> Unit = {},
-    onOpenPersonDetail: (PersonClusterEntity) -> Unit = {}
+    onOpenPersonDetail: (PersonClusterEntity) -> Unit = {},
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
+    precomputedDateGroups: Map<String, List<PhotoEntity>>? = null
 ) {
     if (filterState.selectedAlbumName != null) {
         BackHandler { onClearAlbumFilter() }
@@ -320,13 +322,15 @@ fun TimelineScreen(
         )
     }
 
-    // Compute relative date groups ("Today", "Yesterday", "This Week", "Earlier This Month", etc.) only when enabled
-    val nowMs = remember(photos, groupByRelativeDate) { System.currentTimeMillis() }
-    val groupedPhotosByDate = remember(photos, nowMs, groupByRelativeDate) {
-        if (groupByRelativeDate) {
-            photos.groupBy { photo -> photo.relativeDateGroup(nowMs) }
-        } else {
-            emptyMap()
+    // Use off-main-thread date groups from ViewModel when provided; fallback only for standalone previews
+    val groupedPhotosByDate = remember(photos, groupByRelativeDate, precomputedDateGroups) {
+        when {
+            !groupByRelativeDate -> emptyMap()
+            precomputedDateGroups != null && precomputedDateGroups.isNotEmpty() -> precomputedDateGroups
+            else -> {
+                val nowMs = System.currentTimeMillis()
+                photos.groupBy { photo -> photo.relativeDateGroup(nowMs) }
+            }
         }
     }
 
@@ -361,18 +365,17 @@ fun TimelineScreen(
                 }
             }
     ) {
-        val timelineGridState = rememberLazyGridState()
+        val timelineGridState = gridState
         val timelineScope = rememberCoroutineScope()
-        val timelinePrefetchPaths = remember(photos) { photos.map { it.filePath } }
         val timelineThumbPx = remember(gridColumns) {
             com.example.data.optimalGridThumbSizePx(gridColumns)
         }
         com.example.data.PrefetchGridThumbnails(
             gridState = timelineGridState,
-            photoPaths = timelinePrefetchPaths,
+            photos = photos,
             thumbSizePx = timelineThumbPx,
             headerItemOffset = 2,
-            overscanCount = 20
+            overscanCount = 24
         )
 
         PullToRefreshBox(
@@ -409,7 +412,7 @@ fun TimelineScreen(
                 verticalArrangement = Arrangement.spacedBy(if (gridColumns >= 3) 2.dp else if (gridColumns == 2) 3.dp else 6.dp)
             ) {
             // 1. Standardized Photos Header Bar + Search Input + Smart Filter Pills
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "timeline_top_header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1273,6 +1276,7 @@ fun TimelineScreen(
                     // Date Section Header ("TODAY", "YESTERDAY", "THIS WEEK", "EARLIER THIS MONTH", etc.)
                     item(
                         key = "date_header_$dateGroupTitle",
+                        contentType = "date_header",
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         RelativeDateSectionHeader(
@@ -3032,7 +3036,8 @@ fun AlbumsGridScreen(
     onOpenGrowthTimeline: (PersonClusterEntity) -> Unit = {},
     onOpenPersonDetail: (PersonClusterEntity) -> Unit = {},
     onRenameAlbum: (String, String) -> Unit = { _, _ -> },
-    onDeleteAlbumPreservingPhotos: (String) -> Unit = {}
+    onDeleteAlbumPreservingPhotos: (String) -> Unit = {},
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState()
 ) {
     val activeTheme = LocalCompleteUiTheme.current
     val context = LocalContext.current
@@ -3071,38 +3076,55 @@ fun AlbumsGridScreen(
         map
     }
 
-    // Real-data Featured Collections strip (zero hardcoded counts)
+    // Real-data Featured Collections strip computed in a single O(N) pass (zero repeated full-library filters)
     val featuredCollections = remember(allPhotos, personClusters, smartAlbums, albums) {
-        val list = mutableListOf<FeaturedCollectionTile>()
-        val cameraPhotos = allPhotos.filter { it.matchesCategory("Camera") }
-        if (cameraPhotos.isNotEmpty()) {
-            list.add(
-                FeaturedCollectionTile(
-                    id = "camera_roll",
-                    title = "Camera Roll",
-                    count = cameraPhotos.size,
-                    coverPath = cameraPhotos.firstOrNull()?.filePath,
-                    onClick = { onAlbumClick("Camera") }
-                )
-            )
+        val recentCutoff = System.currentTimeMillis() - (7L * 24L * 60L * 60L * 1000L)
+        var cameraCount = 0
+        var cameraCover: String? = null
+        var favCount = 0
+        var favCover: String? = null
+        var screenshotCount = 0
+        var screenshotCover: String? = null
+        var videoCount = 0
+        var videoCover: String? = null
+        var recentCount = 0
+        var recentCover: String? = null
+
+        for (p in allPhotos) {
+            if (p.matchesCategory("Camera")) {
+                cameraCount++
+                if (cameraCover == null) cameraCover = p.filePath
+            }
+            if (p.isFavorite) {
+                favCount++
+                if (favCover == null) favCover = p.filePath
+            }
+            if (p.matchesCategory("Screenshots")) {
+                screenshotCount++
+                if (screenshotCover == null) screenshotCover = p.filePath
+            }
+            if (p.isVideo) {
+                videoCount++
+                if (videoCover == null) videoCover = p.filePath
+            }
+            if (p.dateTaken >= recentCutoff) {
+                recentCount++
+                if (recentCover == null) recentCover = p.filePath
+            }
         }
-        val favPhotos = allPhotos.filter { it.isFavorite }
-        if (favPhotos.isNotEmpty()) {
-            list.add(
-                FeaturedCollectionTile(
-                    id = "favorites",
-                    title = "Favorites",
-                    count = favPhotos.size,
-                    coverPath = favPhotos.firstOrNull()?.filePath,
-                    onClick = { onAlbumClick("Favorites") }
-                )
-            )
+
+        val list = mutableListOf<FeaturedCollectionTile>()
+        if (cameraCount > 0) {
+            list.add(FeaturedCollectionTile("camera_roll", "Camera Roll", cameraCount, cameraCover) { onAlbumClick("Camera") })
+        }
+        if (favCount > 0) {
+            list.add(FeaturedCollectionTile("favorites", "Favorites", favCount, favCover) { onAlbumClick("Favorites") })
         }
         if (personClusters.isNotEmpty()) {
             list.add(
                 FeaturedCollectionTile(
-                    id = "people_pets",
-                    title = "People & Pets",
+                    id = "people",
+                    title = "People",
                     count = personClusters.size,
                     coverPath = personClusters.firstOrNull()?.avatarPhotoPath?.ifBlank { null },
                     onClick = onOpenPeopleDirectory
@@ -3111,64 +3133,20 @@ fun AlbumsGridScreen(
         }
         val travelAlbum = albums.firstOrNull { it.name.contains("travel", ignoreCase = true) || it.name.contains("trip", ignoreCase = true) }
         if (travelAlbum != null && travelAlbum.photoCount > 0) {
-            list.add(
-                FeaturedCollectionTile(
-                    id = "travel",
-                    title = travelAlbum.name,
-                    count = travelAlbum.photoCount,
-                    coverPath = travelAlbum.coverFilePath,
-                    onClick = { onAlbumClick(travelAlbum.name) }
-                )
-            )
+            list.add(FeaturedCollectionTile("travel", travelAlbum.name, travelAlbum.photoCount, travelAlbum.coverFilePath) { onAlbumClick(travelAlbum.name) })
         }
         val familyAlbum = albums.firstOrNull { it.name.contains("family", ignoreCase = true) }
         if (familyAlbum != null && familyAlbum.photoCount > 0) {
-            list.add(
-                FeaturedCollectionTile(
-                    id = "family",
-                    title = familyAlbum.name,
-                    count = familyAlbum.photoCount,
-                    coverPath = familyAlbum.coverFilePath,
-                    onClick = { onAlbumClick(familyAlbum.name) }
-                )
-            )
+            list.add(FeaturedCollectionTile("family", familyAlbum.name, familyAlbum.photoCount, familyAlbum.coverFilePath) { onAlbumClick(familyAlbum.name) })
         }
-        val screenshots = allPhotos.filter { it.matchesCategory("Screenshots") }
-        if (screenshots.isNotEmpty()) {
-            list.add(
-                FeaturedCollectionTile(
-                    id = "screenshots",
-                    title = "Screenshots",
-                    count = screenshots.size,
-                    coverPath = screenshots.firstOrNull()?.filePath,
-                    onClick = { onAlbumClick("Screenshots") }
-                )
-            )
+        if (screenshotCount > 0) {
+            list.add(FeaturedCollectionTile("screenshots", "Screenshots", screenshotCount, screenshotCover) { onAlbumClick("Screenshots") })
         }
-        val videos = allPhotos.filter { it.isVideo }
-        if (videos.isNotEmpty()) {
-            list.add(
-                FeaturedCollectionTile(
-                    id = "videos",
-                    title = "Videos",
-                    count = videos.size,
-                    coverPath = videos.firstOrNull()?.filePath,
-                    onClick = { onAlbumClick("Videos") }
-                )
-            )
+        if (videoCount > 0) {
+            list.add(FeaturedCollectionTile("videos", "Videos", videoCount, videoCover) { onAlbumClick("Videos") })
         }
-        val recentCutoff = System.currentTimeMillis() - (7L * 24L * 60L * 60L * 1000L)
-        val recentPhotos = allPhotos.filter { it.dateTaken >= recentCutoff }
-        if (recentPhotos.isNotEmpty()) {
-            list.add(
-                FeaturedCollectionTile(
-                    id = "recently_added",
-                    title = "Recently Added",
-                    count = recentPhotos.size,
-                    coverPath = recentPhotos.firstOrNull()?.filePath,
-                    onClick = { onAlbumClick("Recently Added") }
-                )
-            )
+        if (recentCount > 0) {
+            list.add(FeaturedCollectionTile("recently_added", "Recently Added", recentCount, recentCover) { onAlbumClick("Recently Added") })
         }
         list
     }
@@ -3180,6 +3158,7 @@ fun AlbumsGridScreen(
     }
 
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Fixed(columnCount),
         modifier = Modifier
             .fillMaxSize()
@@ -3407,7 +3386,7 @@ fun AlbumsGridScreen(
                     }
                 }
 
-                // People & Pets + Growth Timelines Quick Access Strip
+                // People + Growth Timelines Quick Access Strip
                 val growthPeople = remember(personClusters) {
                     personClusters.filter { it.hasGrowthTimeline }
                 }
@@ -3471,14 +3450,14 @@ fun AlbumsGridScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "People & Pets",
+                                    text = "People",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = activeTheme.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (personClusters.isEmpty()) "Organize faces" else "${personClusters.size} recognized",
+                                    text = if (personClusters.isEmpty()) "Automatic grouping" else if (personClusters.size == 1) "1 person" else "${personClusters.size} people",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = activeTheme.textSecondary,
                                     maxLines = 1,

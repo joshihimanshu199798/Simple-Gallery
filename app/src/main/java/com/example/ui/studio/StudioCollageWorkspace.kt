@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -51,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -477,8 +479,9 @@ fun StudioCollageWorkspace(
                                 shape = CircleShape,
                                 color = col,
                                 modifier = Modifier
-                                    .scale(dotScale)
+                                    .minimumInteractiveComponentSize()
                                     .size(22.dp)
+                                    .scale(dotScale)
                                     .border(
                                         width = if (isSelected) 2.dp else 1.dp,
                                         color = if (isSelected) NeonGreen else BorderColor,
@@ -524,6 +527,7 @@ fun StudioCollageWorkspace(
                         color = NeonGreen.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, NeonGreen),
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable { showPhotoPickerSheet = true }
                             .testTag("collage_browse_photos_button")

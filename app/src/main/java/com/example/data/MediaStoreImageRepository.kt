@@ -214,9 +214,12 @@ class MediaStoreImageRepository(
             buildList {
                 add(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val volumeUri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-                    if (volumeUri != MediaStore.Images.Media.EXTERNAL_CONTENT_URI) {
-                        add(volumeUri)
+                    val extraVolumes = runCatching {
+                        MediaStore.getExternalVolumeNames(appContext)
+                            .filter { it != MediaStore.VOLUME_EXTERNAL_PRIMARY }
+                    }.getOrDefault(emptyList())
+                    for (vol in extraVolumes) {
+                        add(MediaStore.Images.Media.getContentUri(vol))
                     }
                 }
             }

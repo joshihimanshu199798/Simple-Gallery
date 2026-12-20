@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -222,7 +223,7 @@ fun RichSearchOverlay(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                // People & Pets Horizontal Strip
+                // People Horizontal Strip
                 if (personClusters.isNotEmpty()) {
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         Column(
@@ -231,22 +232,11 @@ fun RichSearchOverlay(
                                 .padding(bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "People & Pets",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = activeTheme.textPrimary
-                                )
-                                Text(
-                                    text = "${personClusters.size} clusters",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = activeTheme.primaryAccent
-                                )
-                            }
+                            Text(
+                                text = "People",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = activeTheme.textPrimary
+                            )
 
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -440,6 +430,9 @@ fun PeopleDirectoryScreen(
     onClose: () -> Unit
 ) {
     BackHandler { onClose() }
+    val visiblePeople = remember(personClusters) {
+        personClusters.filter { !it.isPet && !it.isHidden && it.mergedIntoPersonId == null }
+    }
 
     Surface(
         color = activeTheme.background,
@@ -452,87 +445,90 @@ fun PeopleDirectoryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 IconButton(onClick = onClose) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = activeTheme.textPrimary)
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "People",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = activeTheme.textPrimary
+                )
+            }
+
+            if (visiblePeople.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = "People & Pets",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = activeTheme.textPrimary
-                    )
-                    Text(
-                        text = "${personClusters.size} detected profiles • Tap to view or start a Growth Timeline",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "People from your photos will appear here automatically.",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = activeTheme.textSecondary
                     )
                 }
-            }
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(personClusters, key = { it.id }) { person ->
-                    val count = faceTags.count { it.personId == person.id }
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(20.dp))
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { onOpenPersonDetail(person) }
-                            .testTag("directory_person_card_${person.id}")
-                    ) {
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    items(visiblePeople, key = { it.id }) { person ->
+                        val count = remember(faceTags, person.id) {
+                            faceTags.count { it.personId == person.id }
+                        }
+                        val dirCtx = androidx.compose.ui.platform.LocalContext.current
+                        val dirAvatarReq = remember(person.id, person.avatarPhotoPath) {
+                            PhotoImageProcessor.buildThumbnailRequest(dirCtx, person.avatarPhotoPath, 240, 240)
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onOpenPersonDetail(person) }
+                                .padding(vertical = 4.dp)
+                                .testTag("directory_person_card_${person.id}"),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(88.dp)
+                                    .aspectRatio(1f)
+                                    .fillMaxWidth()
                                     .clip(CircleShape)
-                                    .border(
-                                        2.5.dp,
-                                        if (person.hasGrowthTimeline) activeTheme.primaryAccent else activeTheme.borderStroke,
-                                        CircleShape
-                                    )
-                                    .background(activeTheme.surfaceVariant),
+                                    .background(activeTheme.surfaceVariant)
+                                    .border(1.dp, activeTheme.borderStroke.copy(alpha = 0.6f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val dirCtx = androidx.compose.ui.platform.LocalContext.current
-                                val dirAvatarReq = remember(person.id, person.avatarPhotoPath) {
-                                    PhotoImageProcessor.buildThumbnailRequest(dirCtx, person.avatarPhotoPath, 220, 220)
-                                }
                                 AsyncImage(
                                     model = dirAvatarReq,
-                                    contentDescription = person.displayTitle,
+                                    contentDescription = person.name.ifBlank { "Person" },
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
-                            Text(
-                                text = person.displayTitle,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (person.isNamed) activeTheme.textPrimary else activeTheme.primaryAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (person.hasGrowthTimeline) "Growth Timeline • $count" else "$count Photos",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = activeTheme.textSecondary
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (person.name.isNotBlank()) {
+                                    Text(
+                                        text = person.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = activeTheme.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "$count ${if (count == 1) "photo" else "photos"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = activeTheme.textSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -550,15 +546,30 @@ fun PersonDetailScreen(
     onBack: () -> Unit,
     onRenamePerson: (Long, String) -> Unit,
     onMergePerson: (Long, Long, String) -> Unit,
+    onRemovePhotosFromPerson: (Long, List<Long>) -> Unit = { _, _ -> },
+    onSharePhotos: (List<PhotoEntity>) -> Unit = {},
     onHidePerson: (Long) -> Unit,
-    onOpenOrSetupGrowthTimeline: () -> Unit,
+    onOpenOrSetupGrowthTimeline: () -> Unit = {},
     onPhotoClick: (PhotoEntity) -> Unit
 ) {
-    BackHandler { onBack() }
-
     var showRenameDialog by remember { mutableStateOf(false) }
     var showMergeDialog by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var isRemoveMode by remember { mutableStateOf(false) }
+    var selectedForRemoval by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    val chronologicalPhotos = remember(personPhotos) {
+        personPhotos.sortedByDescending { it.dateTaken }
+    }
+
+    BackHandler {
+        if (isRemoveMode) {
+            isRemoveMode = false
+            selectedForRemoval = emptySet()
+        } else {
+            onBack()
+        }
+    }
 
     Surface(
         color = activeTheme.background,
@@ -568,7 +579,7 @@ fun PersonDetailScreen(
             .testTag("person_detail_screen")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
+            // Clean Top Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -576,170 +587,245 @@ fun PersonDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("person_detail_back_button")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = activeTheme.textPrimary)
+                IconButton(
+                    onClick = {
+                        if (isRemoveMode) {
+                            isRemoveMode = false
+                            selectedForRemoval = emptySet()
+                        } else {
+                            onBack()
+                        }
+                    },
+                    modifier = Modifier.testTag("person_detail_back_button")
+                ) {
+                    Icon(
+                        imageVector = if (isRemoveMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = if (isRemoveMode) "Cancel" else "Back",
+                        tint = activeTheme.textPrimary
+                    )
                 }
 
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.testTag("person_detail_more_button")
+                if (isRemoveMode) {
+                    Text(
+                        text = if (selectedForRemoval.isEmpty()) "Select photos" else "${selectedForRemoval.size} selected",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = activeTheme.textPrimary
+                    )
+                    Button(
+                        enabled = selectedForRemoval.isNotEmpty(),
+                        onClick = {
+                            onRemovePhotosFromPerson(person.id, selectedForRemoval.toList())
+                            selectedForRemoval = emptySet()
+                            isRemoveMode = false
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.testTag("confirm_remove_person_photos_button")
                     ) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Person options", tint = activeTheme.textPrimary)
+                        Text("Remove")
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        modifier = Modifier.background(activeTheme.surface)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Merge Person", color = activeTheme.textPrimary) },
-                            onClick = {
-                                menuExpanded = false
-                                showMergeDialog = true
-                            },
-                            modifier = Modifier.testTag("menu_merge_person")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Hide Face", color = activeTheme.textPrimary) },
-                            onClick = {
-                                menuExpanded = false
-                                onHidePerson(person.id)
-                                onBack()
-                            },
-                            modifier = Modifier.testTag("menu_hide_face")
-                        )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            enabled = chronologicalPhotos.isNotEmpty(),
+                            onClick = { onSharePhotos(chronologicalPhotos) },
+                            modifier = Modifier.testTag("person_share_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share photos",
+                                tint = activeTheme.textPrimary
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.testTag("person_detail_more_button")
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = activeTheme.textPrimary)
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                modifier = Modifier.background(activeTheme.surface)
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (person.isNamed) "Rename" else "Add name", color = activeTheme.textPrimary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showRenameDialog = true
+                                    },
+                                    modifier = Modifier.testTag("menu_rename_person")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Merge with another person", color = activeTheme.textPrimary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showMergeDialog = true
+                                    },
+                                    modifier = Modifier.testTag("menu_merge_person")
+                                )
+                                if (chronologicalPhotos.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove incorrect photos", color = activeTheme.textPrimary) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            isRemoveMode = true
+                                        },
+                                        modifier = Modifier.testTag("menu_remove_incorrect_photos")
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Hide person", color = activeTheme.textPrimary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onHidePerson(person.id)
+                                        onBack()
+                                    },
+                                    modifier = Modifier.testTag("menu_hide_face")
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 112.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                // Hero Profile Header Card
+                // Clean Hero Header
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(24.dp))
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .size(96.dp)
+                                .clip(CircleShape)
+                                .background(activeTheme.surfaceVariant)
+                                .border(2.dp, activeTheme.borderStroke.copy(alpha = 0.7f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(96.dp)
-                                    .clip(CircleShape)
-                                    .border(3.dp, activeTheme.primaryAccent, CircleShape)
-                                    .background(activeTheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val detailAvatarCtx = androidx.compose.ui.platform.LocalContext.current
-                                val detailAvatarReq = remember(person.id, person.avatarPhotoPath) {
-                                    PhotoImageProcessor.buildThumbnailRequest(detailAvatarCtx, person.avatarPhotoPath, 220, 220)
-                                }
-                                AsyncImage(
-                                    model = detailAvatarReq,
-                                    contentDescription = person.displayTitle,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                            val detailAvatarCtx = androidx.compose.ui.platform.LocalContext.current
+                            val detailAvatarReq = remember(person.id, person.avatarPhotoPath) {
+                                PhotoImageProcessor.buildThumbnailRequest(detailAvatarCtx, person.avatarPhotoPath, 240, 240)
                             }
-
-                            Text(
-                                text = person.displayTitle,
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = activeTheme.textPrimary
+                            AsyncImage(
+                                model = detailAvatarReq,
+                                contentDescription = person.name.ifBlank { "Person" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
                             )
+                        }
 
+                        Text(
+                            text = if (person.name.isNotBlank()) person.name else "Add name",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (person.name.isNotBlank()) activeTheme.textPrimary else activeTheme.primaryAccent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showRenameDialog = true }
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .testTag("person_edit_name_button")
+                        )
+
+                        Text(
+                            text = "${chronologicalPhotos.size} ${if (chronologicalPhotos.size == 1) "photo" else "photos"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = activeTheme.textSecondary
+                        )
+
+                        // Simple essential actions only
+                        if (!isRemoveMode) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 4.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = { showRenameDialog = true },
                                     shape = RoundedCornerShape(50),
-                                    modifier = Modifier.testTag("person_edit_name_button")
+                                    modifier = Modifier.testTag("person_rename_chip")
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (person.isNamed) "Edit Name" else "Add Name")
+                                    Text(if (person.isNamed) "Rename" else "Add name")
                                 }
-
-                                Button(
-                                    onClick = onOpenOrSetupGrowthTimeline,
+                                OutlinedButton(
+                                    onClick = { showMergeDialog = true },
                                     shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = activeTheme.primaryAccent,
-                                        contentColor = activeTheme.onPrimaryAccent
-                                    ),
-                                    modifier = Modifier.testTag("setup_growth_timeline_button")
+                                    modifier = Modifier.testTag("person_merge_chip")
                                 ) {
-                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (person.hasGrowthTimeline) "Open Growth Timeline" else "Set up Growth Timeline",
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Text("Merge")
                                 }
                             }
-
-                            Text(
-                                text = "${personPhotos.size} Tagged Photos",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = activeTheme.textSecondary
-                            )
                         }
                     }
                 }
 
-                items(personPhotos, key = { it.id }) { photo ->
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
+                // Spacious chronological photo grid
+                items(chronologicalPhotos, key = { it.id }) { photo ->
+                    val isSelected = photo.id in selectedForRemoval
+                    val personPhotoCtx = androidx.compose.ui.platform.LocalContext.current
+                    val personPhotoReq = remember(photo.id, photo.filePath) {
+                        PhotoImageProcessor.buildThumbnailRequest(personPhotoCtx, photo.filePath, 260, 260)
+                    }
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .border(0.5.dp, activeTheme.borderStroke, RoundedCornerShape(16.dp))
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onPhotoClick(photo) }
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            val personPhotoCtx = androidx.compose.ui.platform.LocalContext.current
-                            val personPhotoReq = remember(photo.id, photo.filePath) {
-                                PhotoImageProcessor.buildThumbnailRequest(personPhotoCtx, photo.filePath, 220, 220)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable {
+                                if (isRemoveMode) {
+                                    selectedForRemoval = if (isSelected) {
+                                        selectedForRemoval - photo.id
+                                    } else {
+                                        selectedForRemoval + photo.id
+                                    }
+                                } else {
+                                    onPhotoClick(photo)
+                                }
                             }
-                            AsyncImage(
-                                model = personPhotoReq,
-                                contentDescription = photo.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                            .testTag("person_photo_tile_${photo.id}")
+                    ) {
+                        AsyncImage(
+                            model = personPhotoReq,
+                            contentDescription = photo.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isRemoveMode) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(if (isSelected) Color.Black.copy(alpha = 0.35f) else Color.Transparent)
                             )
                             Surface(
-                                shape = RoundedCornerShape(topEnd = 10.dp),
-                                color = Color.Black.copy(alpha = 0.68f),
-                                modifier = Modifier.align(Alignment.BottomStart)
+                                shape = CircleShape,
+                                color = if (isSelected) activeTheme.primaryAccent else Color.Black.copy(alpha = 0.45f),
+                                border = BorderStroke(1.5.dp, Color.White),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(22.dp)
                             ) {
-                                val badgeLabel = if (person.hasGrowthTimeline && person.childDobMs != null) {
-                                    GrowthAgeUtils.calculateAgeLabel(person.childDobMs, photo.dateTaken)
-                                } else {
-                                    photo.shortDateText
+                                if (isSelected) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = activeTheme.onPrimaryAccent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = badgeLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
                             }
                         }
                     }
@@ -753,7 +839,7 @@ fun PersonDetailScreen(
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
             containerColor = activeTheme.surface,
-            title = { Text(if (person.isNamed) "Edit Name" else "Name This Person", fontWeight = FontWeight.Bold) },
+            title = { Text(if (person.isNamed) "Rename" else "Name this person", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = nameInput,
@@ -779,14 +865,14 @@ fun PersonDetailScreen(
     }
 
     if (showMergeDialog) {
-        val mergeCandidates = allPersons.filter { it.id != person.id }
+        val mergeCandidates = allPersons.filter { it.id != person.id && !it.isPet && !it.isHidden && it.mergedIntoPersonId == null }
         AlertDialog(
             onDismissRequest = { showMergeDialog = false },
             containerColor = activeTheme.surface,
-            title = { Text("Merge Into Person", fontWeight = FontWeight.Bold) },
+            title = { Text("Merge people", fontWeight = FontWeight.Bold) },
             text = {
                 if (mergeCandidates.isEmpty()) {
-                    Text("No other visible person clusters to merge with.", color = activeTheme.textSecondary)
+                    Text("No other people to merge with yet.", color = activeTheme.textSecondary)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         mergeCandidates.forEach { target ->
@@ -820,8 +906,8 @@ fun PersonDetailScreen(
                                             .clip(CircleShape)
                                     )
                                     Text(
-                                        text = target.displayTitle,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        text = target.name.ifBlank { "Unnamed person" },
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = activeTheme.textPrimary
                                     )
                                 }

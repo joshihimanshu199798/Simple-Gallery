@@ -58,7 +58,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -161,6 +163,7 @@ fun CreativeDesignStudioScreen(
         recipeJson: String,
         mimeType: String
     ) -> Unit,
+    onWorkspaceActiveChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -203,6 +206,10 @@ fun CreativeDesignStudioScreen(
         cornerRadiusDp = s.cornerRadius
         stampExif = s.stampExif
         stickerText = s.stickerText
+    }
+
+    LaunchedEffect(activeTemplate) {
+        onWorkspaceActiveChanged(activeTemplate != null)
     }
 
     BackHandler {
@@ -396,7 +403,7 @@ fun CreativeDesignStudioScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
                         .navigationBarsPadding()
-                        .padding(bottom = 28.dp),
+                        .padding(bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // Preview Canvas
@@ -501,6 +508,7 @@ fun CreativeDesignStudioScreen(
                             val selected = bgHex.equals(hex, ignoreCase = true)
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(40.dp)
                                     .clip(CircleShape)
                                     .background(swColor)
@@ -770,7 +778,7 @@ private suspend fun renderDesignBitmap(
         val bottomSpace = if (hasFooter) h * 0.11f else 0f
 
         val photoRect = RectF(pad, pad + topSpace, w - pad, h - pad - bottomSpace)
-        val src = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, photo.filePath) ?: return@withContext null
+        val src = PhotoImageProcessor.decodeEditableBitmap(context, photo.filePath, maxDimension = 2048) ?: return@withContext null
 
         val clipPath = Path().apply {
             addRoundRect(photoRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)

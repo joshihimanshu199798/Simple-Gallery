@@ -20,9 +20,8 @@ data class PersonClusterEntity(
 ) {
     val displayTitle: String
         get() = when {
-            childDisplayName.isNotBlank() && hasGrowthTimeline -> childDisplayName
             name.isNotBlank() -> name
-            isPet -> "Pet"
+            childDisplayName.isNotBlank() -> childDisplayName
             else -> "Add name"
         }
 
@@ -40,6 +39,89 @@ data class PhotoFaceTagEntity(
     val rightFrac: Float = 0.72f,
     val bottomFrac: Float = 0.62f
 )
+
+@Entity(
+    tableName = "face_embeddings",
+    indices = [
+        androidx.room.Index("photoId"),
+        androidx.room.Index("personId"),
+        androidx.room.Index("modelId")
+    ]
+)
+data class FaceEmbeddingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val photoId: Long,
+    val personId: Long? = null,
+    val modelId: String,
+    val embeddingBlob: ByteArray,
+    val qualityScore: Float = 0f,
+    val poseYaw: Float = 0f,
+    val posePitch: Float = 0f,
+    val leftFrac: Float = 0f,
+    val topFrac: Float = 0f,
+    val rightFrac: Float = 1f,
+    val bottomFrac: Float = 1f,
+    val isReference: Boolean = false,
+    val isManualOverride: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is FaceEmbeddingEntity) return false
+        return id == other.id &&
+            photoId == other.photoId &&
+            personId == other.personId &&
+            modelId == other.modelId &&
+            embeddingBlob.contentEquals(other.embeddingBlob) &&
+            qualityScore == other.qualityScore &&
+            isReference == other.isReference &&
+            isManualOverride == other.isManualOverride
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + photoId.hashCode()
+        result = 31 * result + (personId?.hashCode() ?: 0)
+        result = 31 * result + modelId.hashCode()
+        result = 31 * result + embeddingBlob.contentHashCode()
+        result = 31 * result + qualityScore.hashCode()
+        return result
+    }
+}
+
+@Entity(tableName = "face_index_status")
+data class FaceIndexStatusEntity(
+    @PrimaryKey val photoId: Long,
+    val photoDateTaken: Long,
+    val status: String, // "DONE", "NO_FACE", "RETRY"
+    val faceCount: Int = 0,
+    val modelId: String = "",
+    val indexedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "face_exclusions",
+    primaryKeys = ["photoId", "personId"]
+)
+data class FaceExclusionEntity(
+    val photoId: Long,
+    val personId: Long,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+object FaceEmbeddingCodec {
+    fun encode(vector: FloatArray): ByteArray {
+        val buf = java.nio.ByteBuffer.allocate(vector.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (v in vector) buf.putFloat(v)
+        return buf.array()
+    }
+
+    fun decode(blob: ByteArray): FloatArray {
+        val count = blob.size / 4
+        val buf = java.nio.ByteBuffer.wrap(blob).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(count) { buf.getFloat() }
+    }
+}
 
 object GrowthAgeUtils {
     val AGE_CHAPTER_ORDER: List<String> = listOf(

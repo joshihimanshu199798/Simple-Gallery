@@ -71,7 +71,6 @@ fun SettingsBottomSheet(
     hideScreenshotsFromMainFeed: Boolean,
     aiAutoTagOnImport: Boolean,
     aiMoveIntoCategoryAlbums: Boolean,
-    cloudAiConsentEnabled: Boolean,
     faceClusteringEnabled: Boolean,
     vaultBiometricEnabled: Boolean,
     totalPhotosCount: Int,
@@ -84,7 +83,7 @@ fun SettingsBottomSheet(
     onToggleRoundedThumbnails: () -> Unit,
     onToggleGroupByDate: () -> Unit,
     onToggleHideScreenshots: () -> Unit,
-    onToggleCloudAiConsent: () -> Unit,
+    onOpenFreeAiModels: () -> Unit,
     onToggleAiAutoTagOnImport: () -> Unit,
     onToggleAiMoveIntoCategoryAlbums: () -> Unit,
     onToggleFaceClustering: () -> Unit,
@@ -298,19 +297,21 @@ fun SettingsBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Natural-language search runs locally on your device. Cloud AI is strictly optional and off unless you enable it.",
+                        text = "100% Free On-Device AI: All 15 AI Magic tools, smart search, and photo organization run locally with zero fees, zero subscriptions, and zero cloud uploads.",
                         style = MaterialTheme.typography.bodySmall,
                         color = activeTheme.textPrimary,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
-                SettingsToggleRow(
-                    title = "Optional Cloud Gemini AI",
-                    subtitle = if (cloudAiConsentEnabled) "Enabled for manual AI analysis" else "Local-only mode active",
-                    checked = cloudAiConsentEnabled,
-                    onCheckedChange = { onToggleCloudAiConsent() },
+                SettingsRowAction(
+                    title = "Manage Free On-Device AI Models",
+                    subtitle = "Optional open-source LiteRT & ONNX neural packs",
+                    icon = Icons.Default.AutoAwesome,
                     activeTheme = activeTheme,
-                    testTag = "settings_cloud_ai_toggle"
+                    onClick = {
+                        onDismiss()
+                        onOpenFreeAiModels()
+                    }
                 )
                 SettingsToggleRow(
                     title = "Auto-Tag New Imports",
@@ -329,8 +330,8 @@ fun SettingsBottomSheet(
                     testTag = "settings_auto_move_toggle"
                 )
                 SettingsToggleRow(
-                    title = "People & Pets Grouping",
-                    subtitle = "On-device face clustering inside Memories",
+                    title = "People Grouping",
+                    subtitle = "Automatically group recurring people on-device",
                     checked = faceClusteringEnabled,
                     onCheckedChange = { onToggleFaceClustering() },
                     activeTheme = activeTheme,

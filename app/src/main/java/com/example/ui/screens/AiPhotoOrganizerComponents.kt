@@ -474,7 +474,7 @@ fun AiSmartOrganizerHubSection(
                                 color = activeTheme.textPrimary
                             )
                             Text(
-                                text = "Powered by Gemini 3.8 Flash • $aiTaggedCount/${allPhotos.size} photos AI-tagged",
+                                text = "100% Free Offline AI • $aiTaggedCount/${allPhotos.size} photos tagged",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = activeTheme.textSecondary
                             )
@@ -599,7 +599,7 @@ fun AiSmartOrganizerHubSection(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Tap Any Photo to Tag & Categorize with Gemini AI",
+                        text = "Tap Any Photo to Tag & Categorize Offline (Free)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = activeTheme.textPrimary

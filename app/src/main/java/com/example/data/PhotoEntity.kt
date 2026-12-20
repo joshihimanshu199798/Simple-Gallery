@@ -269,6 +269,17 @@ data class PhotoEntity(
     }
 }
 
+/** Lightweight Room projection used during MediaStore delta syncs to avoid deserializing full rows. */
+data class PhotoSyncIndexRow(
+    val id: Long,
+    val filePath: String,
+    val sizeBytes: Long,
+    val isTrashed: Boolean
+) {
+    val fileName: String
+        get() = filePath.substringAfterLast('/')
+}
+
 @Entity(tableName = "custom_albums")
 data class CustomAlbumEntity(
     @PrimaryKey val name: String,

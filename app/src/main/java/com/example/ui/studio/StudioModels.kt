@@ -62,6 +62,19 @@ enum class StudioSubScreen {
     RECYCLE_BIN
 }
 
+data class BatchProgressState(
+    val isRunning: Boolean = false,
+    val isFinished: Boolean = false,
+    val wasCancelled: Boolean = false,
+    val modeLabel: String = "",
+    val total: Int = 0,
+    val completed: Int = 0,
+    val succeeded: Int = 0,
+    val failed: Int = 0,
+    val outputAlbum: String = "Batch Edits",
+    val summaryMessage: String = ""
+)
+
 enum class EditorToolTab(val label: String) {
     CROP("Crop & Rotate"),
     LIGHT("Light & Tone"),

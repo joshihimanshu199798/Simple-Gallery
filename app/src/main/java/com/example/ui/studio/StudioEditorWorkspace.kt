@@ -59,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -107,6 +108,7 @@ fun StudioEditorWorkspace(
     onSelectPhoto: (PhotoEntity) -> Unit = {},
     onPickFromDevice: (() -> Unit)? = null,
     initialTab: EditorToolTab = EditorToolTab.LIGHT,
+    initialRecipeRaw: String? = null,
     onClose: () -> Unit,
     onSaveEdits: (
         photo: PhotoEntity,
@@ -136,9 +138,11 @@ fun StudioEditorWorkspace(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
-    // Non-destructive Edit History auto-restore for previously edited photos
-    val restoredHistory = remember(photo.id) {
-        StudioPreferenceStore.loadPhotoEditHistory(context, photo.id)
+    // Non-destructive Edit History or Resumed Project Recipe restore
+    val restoredHistory = remember(photo.id, initialRecipeRaw) {
+        initialRecipeRaw?.takeIf { it.isNotBlank() }?.let { raw ->
+            StudioCustomRecipe.deserialize(raw)
+        } ?: StudioPreferenceStore.loadPhotoEditHistory(context, photo.id)
     }
 
     var currentTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -174,50 +178,50 @@ fun StudioEditorWorkspace(
     val redoStack = remember(photo.id) { mutableStateListOf<EditSnapshot>() }
 
     // Live Adjustment Parameters
-    var exposure by remember(photo.id) { mutableFloatStateOf(restoredHistory?.exposure ?: 0f) }
-    var brightness by remember(photo.id) { mutableFloatStateOf(restoredHistory?.brightness ?: 0f) }
-    var contrast by remember(photo.id) { mutableFloatStateOf(restoredHistory?.contrast ?: 1f) }
-    var saturation by remember(photo.id) { mutableFloatStateOf(restoredHistory?.saturation ?: 1f) }
-    var highlights by remember(photo.id) { mutableFloatStateOf(restoredHistory?.highlights ?: 0f) }
-    var shadows by remember(photo.id) { mutableFloatStateOf(restoredHistory?.shadows ?: 0f) }
-    var temperature by remember(photo.id) { mutableFloatStateOf(restoredHistory?.temperature ?: 0f) }
-    var tint by remember(photo.id) { mutableFloatStateOf(restoredHistory?.tint ?: 0f) }
-    var vignette by remember(photo.id) { mutableFloatStateOf(restoredHistory?.vignette ?: 0f) }
-    var grain by remember(photo.id) { mutableFloatStateOf(restoredHistory?.grain ?: 0f) }
-    var skinSmoothing by remember(photo.id) { mutableFloatStateOf(restoredHistory?.skinSmoothing ?: 0f) }
+    var exposure by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.exposure ?: 0f) }
+    var brightness by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.brightness ?: 0f) }
+    var contrast by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.contrast ?: 1f) }
+    var saturation by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.saturation ?: 1f) }
+    var highlights by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.highlights ?: 0f) }
+    var shadows by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.shadows ?: 0f) }
+    var temperature by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.temperature ?: 0f) }
+    var tint by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.tint ?: 0f) }
+    var vignette by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.vignette ?: 0f) }
+    var grain by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.grain ?: 0f) }
+    var skinSmoothing by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.skinSmoothing ?: 0f) }
 
     // Geometry & Framing
-    var keystoneVertical by remember(photo.id) { mutableFloatStateOf(restoredHistory?.keystoneVertical ?: 0f) }
-    var keystoneHorizontal by remember(photo.id) { mutableFloatStateOf(restoredHistory?.keystoneHorizontal ?: 0f) }
-    var selectedFramePreset by remember(photo.id) {
+    var keystoneVertical by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.keystoneVertical ?: 0f) }
+    var keystoneHorizontal by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.keystoneHorizontal ?: 0f) }
+    var selectedFramePreset by remember(photo.id, initialRecipeRaw) {
         mutableStateOf(
             runCatching {
                 FrameBorderPreset.valueOf(restoredHistory?.frameName ?: FrameBorderPreset.NONE.name)
             }.getOrDefault(FrameBorderPreset.NONE)
         )
     }
-    var rotationDegrees by remember(photo.id) { mutableIntStateOf(0) }
-    var flipHorizontal by remember(photo.id) { mutableStateOf(false) }
-    var flipVertical by remember(photo.id) { mutableStateOf(false) }
-    var cropRatio by remember(photo.id) { mutableStateOf(CropAspectRatio.ORIGINAL) }
-    var customCropRect by remember(photo.id) { mutableStateOf<RectF?>(null) }
+    var rotationDegrees by remember(photo.id, initialRecipeRaw) { mutableIntStateOf(0) }
+    var flipHorizontal by remember(photo.id, initialRecipeRaw) { mutableStateOf(false) }
+    var flipVertical by remember(photo.id, initialRecipeRaw) { mutableStateOf(false) }
+    var cropRatio by remember(photo.id, initialRecipeRaw) { mutableStateOf(CropAspectRatio.ORIGINAL) }
+    var customCropRect by remember(photo.id, initialRecipeRaw) { mutableStateOf<RectF?>(null) }
 
     // Selective HSL Mixer
-    val hslBands = remember(photo.id) {
+    val hslBands = remember(photo.id, initialRecipeRaw) {
         mutableStateMapOf<HslColorBand, HslBandSetting>().apply {
             HslColorBand.entries.forEach { put(it, HslBandSetting()) }
         }
     }
 
     // Film LUTs
-    var selectedFilter by remember(photo.id) {
+    var selectedFilter by remember(photo.id, initialRecipeRaw) {
         mutableStateOf<StudioFilterItem?>(
             restoredHistory?.filterId?.takeIf { it.isNotEmpty() }?.let { id ->
                 CinematicFilterCatalog.ALL_PRESETS.firstOrNull { it.id == id }
             }
         )
     }
-    var filterIntensity by remember(photo.id) { mutableFloatStateOf(restoredHistory?.filterIntensity ?: 1f) }
+    var filterIntensity by remember(photo.id, initialRecipeRaw) { mutableFloatStateOf(restoredHistory?.filterIntensity ?: 1f) }
 
     fun captureSnapshot(): EditSnapshot = EditSnapshot(
         exposure = exposure,
@@ -637,6 +641,7 @@ fun StudioEditorWorkspace(
                                 color = DarkroomControlSurface,
                                 border = BorderStroke(1.dp, DarkroomSubtleBorder),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(28.dp)
                                     .clip(CircleShape)
                                     .clickable { isPanelExpanded = !isPanelExpanded }
@@ -1207,6 +1212,7 @@ private fun DarkroomColorBalancePanel(
                     val isSelected = activeHslBand == band
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(if (isSelected) 28.dp else 22.dp)
                             .clip(CircleShape)
                             .background(band.bandColor)

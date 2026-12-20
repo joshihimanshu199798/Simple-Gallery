@@ -15,9 +15,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MilestoneReminderEntity::class,
         PersonClusterEntity::class,
         PhotoFaceTagEntity::class,
+        FaceEmbeddingEntity::class,
+        FaceIndexStatusEntity::class,
+        FaceExclusionEntity::class,
         CreativeProjectEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class GalleryDatabase : RoomDatabase() {
@@ -82,6 +85,62 @@ abstract class GalleryDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration adding persistent local face indexing tables
+         * (`face_embeddings`, `face_index_status`, `face_exclusions`) while preserving
+         * all existing user photos, albums, memories, and named people.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `face_embeddings` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `photoId` INTEGER NOT NULL,
+                        `personId` INTEGER,
+                        `modelId` TEXT NOT NULL,
+                        `embeddingBlob` BLOB NOT NULL,
+                        `qualityScore` REAL NOT NULL,
+                        `poseYaw` REAL NOT NULL,
+                        `posePitch` REAL NOT NULL,
+                        `leftFrac` REAL NOT NULL,
+                        `topFrac` REAL NOT NULL,
+                        `rightFrac` REAL NOT NULL,
+                        `bottomFrac` REAL NOT NULL,
+                        `isReference` INTEGER NOT NULL,
+                        `isManualOverride` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_face_embeddings_photoId` ON `face_embeddings` (`photoId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_face_embeddings_personId` ON `face_embeddings` (`personId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_face_embeddings_modelId` ON `face_embeddings` (`modelId`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `face_index_status` (
+                        `photoId` INTEGER PRIMARY KEY NOT NULL,
+                        `photoDateTaken` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `faceCount` INTEGER NOT NULL,
+                        `modelId` TEXT NOT NULL,
+                        `indexedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `face_exclusions` (
+                        `photoId` INTEGER NOT NULL,
+                        `personId` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`photoId`, `personId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): GalleryDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -89,7 +148,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     GalleryDatabase::class.java,
                     "simple_gallery_local.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()
                 INSTANCE = instance

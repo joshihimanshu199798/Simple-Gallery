@@ -66,11 +66,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -158,9 +161,19 @@ fun StudioBatchWorkspace(
         scalePercent: Int,
         preserveExif: Boolean
     ) -> Unit)? = null,
+    batchProgress: BatchProgressState = BatchProgressState(),
+    onCancelBatch: () -> Unit = {},
+    onClearBatchResult: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    BackHandler { onClose() }
+    BackHandler {
+        if (batchProgress.isRunning) {
+            onCancelBatch()
+        } else {
+            onClearBatchResult()
+            onClose()
+        }
+    }
 
     val currentMode by remember { mutableStateOf(initialMode) }
 
@@ -197,8 +210,15 @@ fun StudioBatchWorkspace(
     var targetFormat by remember { mutableStateOf("JPEG") }
     var convertQuality by remember { mutableIntStateOf(94) }
 
-    // Execution state
+    // Execution state synced with ViewModel BatchProgressState
     var isProcessing by remember { mutableStateOf(false) }
+    val activeRunning = isProcessing || batchProgress.isRunning
+
+    LaunchedEffect(batchProgress.isRunning, batchProgress.isFinished) {
+        if (!batchProgress.isRunning) {
+            isProcessing = false
+        }
+    }
 
     val activePreviewPhoto = remember(previewPhotoId, allPhotos) {
         allPhotos.firstOrNull { it.id == previewPhotoId } ?: allPhotos.firstOrNull()
@@ -321,7 +341,7 @@ fun StudioBatchWorkspace(
                 }
             }
 
-            val topBtnEnabled = selectedIds.isNotEmpty() && !isProcessing
+            val topBtnEnabled = selectedIds.isNotEmpty() && !activeRunning
             Button(
                 onClick = executeCurrentBatchAction,
                 enabled = topBtnEnabled,
@@ -333,7 +353,9 @@ fun StudioBatchWorkspace(
                 ),
                 shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("batch_apply_top_button")
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("batch_apply_top_button")
             ) {
                 Icon(
                     Icons.Default.PlayArrow,
@@ -355,26 +377,127 @@ fun StudioBatchWorkspace(
             }
         }
 
-        // PROCESSING INDICATOR
-        AnimatedVisibility(visible = isProcessing) {
-            Column(
+        // LIVE BATCH PROGRESS & CANCELLATION PANEL
+        AnimatedVisibility(visible = activeRunning) {
+            val total = batchProgress.total.coerceAtLeast(selectedIds.size).coerceAtLeast(1)
+            val completed = batchProgress.completed.coerceIn(0, total)
+            val fraction = completed.toFloat() / total.toFloat()
+            Surface(
+                color = PanelBg,
+                border = BorderStroke(1.dp, NeonGreen.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(PanelBg)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("batch_live_progress_panel")
             ) {
-                LinearProgressIndicator(
-                    color = NeonGreen,
-                    trackColor = BorderColor,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Processing ${selectedIds.size} photos...",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NeonGreen,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Processing $completed of $total photo(s)...",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = NeonGreen
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                onCancelBatch()
+                                isProcessing = false
+                            },
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("batch_cancel_button")
+                        ) {
+                            Text("Cancel", color = TextWhite)
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        color = NeonGreen,
+                        trackColor = BorderColor,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Succeeded: ${batchProgress.succeeded} • Failed: ${batchProgress.failed}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                }
+            }
+        }
+
+        // BATCH COMPLETION SUMMARY CARD
+        AnimatedVisibility(visible = batchProgress.isFinished && !activeRunning) {
+            Surface(
+                color = PanelBg,
+                border = BorderStroke(1.dp, NeonGreen.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("batch_summary_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (batchProgress.wasCancelled) {
+                            "Batch Cancelled • ${batchProgress.succeeded} Saved"
+                        } else {
+                            "Batch Complete • ${batchProgress.succeeded} Succeeded, ${batchProgress.failed} Failed"
+                        },
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = NeonGreen
+                    )
+                    if (batchProgress.summaryMessage.isNotBlank()) {
+                        Text(
+                            text = batchProgress.summaryMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextWhite
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = onClearBatchResult,
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Stay Here", color = TextMuted)
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Button(
+                            onClick = {
+                                onClearBatchResult()
+                                onClose()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeonGreen,
+                                contentColor = OnNeonGreen
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("batch_summary_done_button")
+                        ) {
+                            Text("Done", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
 
@@ -826,7 +949,7 @@ fun StudioBatchWorkspace(
                     )
                 }
 
-                val bottomBtnEnabled = selectedIds.isNotEmpty() && !isProcessing
+                val bottomBtnEnabled = selectedIds.isNotEmpty() && !activeRunning
                 Button(
                     onClick = executeCurrentBatchAction,
                     enabled = bottomBtnEnabled,
@@ -838,7 +961,7 @@ fun StudioBatchWorkspace(
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
-                        .height(46.dp)
+                        .height(48.dp)
                         .testTag("batch_apply_button")
                 ) {
                     Icon(

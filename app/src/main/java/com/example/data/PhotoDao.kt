@@ -51,6 +51,9 @@ interface PhotoDao {
     @Query("SELECT * FROM photos")
     suspend fun getAllPhotosOnce(): List<PhotoEntity>
 
+    @Query("SELECT id, filePath, sizeBytes, isTrashed FROM photos")
+    suspend fun getSyncIndexRowsOnce(): List<PhotoSyncIndexRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPhoto(photo: PhotoEntity): Long
 
@@ -131,9 +134,12 @@ interface PhotoDao {
     @Query("UPDATE photos SET milestoneSticker = :sticker WHERE id = :photoId")
     suspend fun updateMilestoneSticker(photoId: Long, sticker: String)
 
-    // People & Growth Timeline DAO operations
-    @Query("SELECT * FROM person_clusters WHERE isHidden = 0 AND mergedIntoPersonId IS NULL ORDER BY hasGrowthTimeline DESC, isPet ASC, name DESC, id ASC")
+    // People DAO operations (human faces only, Pets excluded)
+    @Query("SELECT * FROM person_clusters WHERE isHidden = 0 AND isPet = 0 AND mergedIntoPersonId IS NULL ORDER BY CASE WHEN name != '' THEN 0 ELSE 1 END ASC, name ASC, id ASC")
     fun observeVisiblePersons(): Flow<List<PersonClusterEntity>>
+
+    @Query("SELECT * FROM person_clusters WHERE isHidden = 0 AND isPet = 0 AND mergedIntoPersonId IS NULL")
+    suspend fun getActivePersonsOnce(): List<PersonClusterEntity>
 
     @Query("SELECT * FROM person_clusters")
     suspend fun getAllPersonsOnce(): List<PersonClusterEntity>
@@ -153,11 +159,17 @@ interface PhotoDao {
     @Query("UPDATE person_clusters SET isHidden = :hidden WHERE id = :personId")
     suspend fun setPersonHidden(personId: Long, hidden: Boolean)
 
+    @Query("UPDATE person_clusters SET avatarPhotoPath = :avatarPath WHERE id = :personId")
+    suspend fun updatePersonAvatar(personId: Long, avatarPath: String)
+
     @Query("UPDATE person_clusters SET hasGrowthTimeline = 1, childDisplayName = :childName, childDobMs = :dobMs, name = CASE WHEN name = '' THEN :childName ELSE name END WHERE id = :personId")
     suspend fun setupGrowthTimeline(personId: Long, childName: String, dobMs: Long)
 
     @Query("UPDATE person_clusters SET mergedIntoPersonId = :targetPersonId WHERE id = :sourcePersonId")
     suspend fun markPersonMerged(sourcePersonId: Long, targetPersonId: Long)
+
+    @Query("DELETE FROM person_clusters WHERE isPet = 1")
+    suspend fun deletePetClusters()
 
     @Query("DELETE FROM person_clusters")
     suspend fun deleteAllPersons()
@@ -168,6 +180,9 @@ interface PhotoDao {
     @Query("SELECT * FROM photo_face_tags WHERE photoId = :photoId")
     suspend fun getFaceTagsForPhoto(photoId: Long): List<PhotoFaceTagEntity>
 
+    @Query("SELECT * FROM photo_face_tags WHERE personId = :personId")
+    suspend fun getFaceTagsForPerson(personId: Long): List<PhotoFaceTagEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFaceTag(tag: PhotoFaceTagEntity): Long
 
@@ -177,11 +192,69 @@ interface PhotoDao {
     @Query("UPDATE photo_face_tags SET personId = :targetPersonId WHERE personId = :sourcePersonId")
     suspend fun reassignFaceTags(sourcePersonId: Long, targetPersonId: Long)
 
+    @Query("DELETE FROM photo_face_tags WHERE photoId IN (:photoIds) AND personId = :personId")
+    suspend fun deleteFaceTagsForPersonPhotos(personId: Long, photoIds: List<Long>)
+
     @Query("DELETE FROM photo_face_tags WHERE photoId IN (:photoIds)")
     suspend fun deleteFaceTagsForPhotos(photoIds: List<Long>)
 
     @Query("DELETE FROM photo_face_tags")
     suspend fun deleteAllFaceTags()
+
+    // Persistent Local Face Embedding & Incremental Indexing DAO operations
+    @Query("SELECT * FROM face_embeddings")
+    suspend fun getAllFaceEmbeddingsOnce(): List<FaceEmbeddingEntity>
+
+    @Query("SELECT * FROM face_embeddings WHERE personId = :personId ORDER BY isReference DESC, qualityScore DESC")
+    suspend fun getEmbeddingsForPerson(personId: Long): List<FaceEmbeddingEntity>
+
+    @Query("SELECT * FROM face_embeddings WHERE photoId = :photoId")
+    suspend fun getEmbeddingsForPhoto(photoId: Long): List<FaceEmbeddingEntity>
+
+    @Query("SELECT * FROM face_embeddings WHERE personId IS NOT NULL AND isReference = 1")
+    suspend fun getReferenceEmbeddingsOnce(): List<FaceEmbeddingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFaceEmbedding(embedding: FaceEmbeddingEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFaceEmbeddings(embeddings: List<FaceEmbeddingEntity>)
+
+    @Query("UPDATE face_embeddings SET personId = :targetPersonId, isManualOverride = 1 WHERE personId = :sourcePersonId")
+    suspend fun reassignFaceEmbeddings(sourcePersonId: Long, targetPersonId: Long)
+
+    @Query("UPDATE face_embeddings SET personId = NULL, isReference = 0, isManualOverride = 1 WHERE personId = :personId AND photoId IN (:photoIds)")
+    suspend fun unlinkEmbeddingsFromPerson(personId: Long, photoIds: List<Long>)
+
+    @Query("UPDATE face_embeddings SET isReference = :isRef WHERE id = :embeddingId")
+    suspend fun setEmbeddingIsReference(embeddingId: Long, isRef: Boolean)
+
+    @Query("DELETE FROM face_embeddings WHERE photoId IN (:photoIds)")
+    suspend fun deleteFaceEmbeddingsForPhotos(photoIds: List<Long>)
+
+    @Query("SELECT * FROM face_index_status")
+    suspend fun getAllFaceIndexStatusOnce(): List<FaceIndexStatusEntity>
+
+    @Query("SELECT * FROM face_index_status WHERE photoId = :photoId LIMIT 1")
+    suspend fun getFaceIndexStatus(photoId: Long): FaceIndexStatusEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFaceIndexStatus(status: FaceIndexStatusEntity)
+
+    @Query("DELETE FROM face_index_status WHERE photoId IN (:photoIds)")
+    suspend fun deleteFaceIndexStatusForPhotos(photoIds: List<Long>)
+
+    @Query("SELECT * FROM face_exclusions")
+    suspend fun getAllFaceExclusionsOnce(): List<FaceExclusionEntity>
+
+    @Query("SELECT personId FROM face_exclusions WHERE photoId = :photoId")
+    suspend fun getExcludedPersonIdsForPhoto(photoId: Long): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFaceExclusions(exclusions: List<FaceExclusionEntity>)
+
+    @Query("DELETE FROM face_exclusions WHERE photoId IN (:photoIds)")
+    suspend fun deleteFaceExclusionsForPhotos(photoIds: List<Long>)
 
     // Studio 2.0 Creative Lab Projects DAO operations
     @Query("SELECT * FROM creative_projects ORDER BY updatedAt DESC")

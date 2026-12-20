@@ -159,16 +159,8 @@ fun StudioHomeScreen(
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var isSearchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-
-    val heroPhoto = photos.firstOrNull { !it.isVideo }
-    val aiCover = photos.getOrNull(1) ?: heroPhoto
-    val editorCover = photos.getOrNull(2) ?: heroPhoto
-    val designCover = photos.getOrNull(3) ?: heroPhoto
-    val batchCover = photos.getOrNull(4) ?: heroPhoto
-    val creationsCover = photos.getOrNull(5) ?: heroPhoto
 
     val filteredTools = remember(searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -256,44 +248,35 @@ fun StudioHomeScreen(
                     .testTag("studio_hero_card")
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (heroPhoto != null) {
-                        val req = remember(heroPhoto.id, heroPhoto.filePath) {
-                            PhotoImageProcessor.buildThumbnailRequest(context, heroPhoto.filePath, 900, 520)
-                        }
-                        AsyncImage(
-                            model = req,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Black.copy(alpha = 0.25f),
-                                            Color.Black.copy(alpha = 0.62f),
-                                            Color.Black.copy(alpha = 0.88f)
-                                        )
-                                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = if (activeTheme.isLight) {
+                                        listOf(Color(0xFF1F1938), Color(0xFF3E2C8A), Color(0xFF6C4EFF))
+                                    } else {
+                                        listOf(Color(0xFF14131A), Color(0xFF251C47), Color(0xFF3D2C82))
+                                    }
                                 )
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = if (activeTheme.isLight) {
-                                            listOf(Color(0xFF2B234A), Color(0xFF6C4EFF))
-                                        } else {
-                                            listOf(Color(0xFF18181D), Color(0xFF2B2152))
-                                        }
+                            )
+                    )
+                    // Subtle Aurora studio highlight orb
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 10.dp, end = 12.dp)
+                            .size(132.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF9F88FF).copy(alpha = 0.28f),
+                                        Color.Transparent
                                     )
-                                )
-                        )
-                    }
+                                ),
+                                shape = CircleShape
+                            )
+                    )
 
                     Column(
                         modifier = Modifier
@@ -403,14 +386,13 @@ fun StudioHomeScreen(
                 }
             }
 
-            // 3. The 5 Core Creative Lab Destinations
+            // 3. The 5 Core Creative Lab Destinations (clean editorial gradients, zero screenshot clutter)
             StudioDestinationHeroTile(
                 title = "AI MAGIC",
-                subtitle = "15 smart enhancement, eraser & restoration tools",
-                badgeText = "15 TOOLS",
+                subtitle = "15 free offline AI enhancement, eraser & neural tools",
+                badgeText = "100% FREE • 15 TOOLS",
                 icon = Icons.Default.AutoAwesome,
-                coverPhoto = aiCover,
-                gradientColors = listOf(Color(0xFF3E2C8A), Color(0xFF8B72FF)),
+                gradientColors = listOf(Color(0xFF2E2069), Color(0xFF7B61FF)),
                 accentColor = activeTheme.primaryAccent,
                 testTag = "studio_dest_ai_magic",
                 onClick = { onOpenDestination(StudioSubScreen.AI_MAGIC) }
@@ -424,8 +406,7 @@ fun StudioHomeScreen(
                     title = "PHOTO\nEDITOR",
                     subtitle = "Light, color & presets",
                     icon = Icons.Default.Tune,
-                    coverPhoto = editorCover,
-                    gradientColors = listOf(Color(0xFF1E293B), Color(0xFF475569)),
+                    gradientColors = listOf(Color(0xFF1A2230), Color(0xFF334155)),
                     testTag = "studio_dest_photo_editor",
                     modifier = Modifier.weight(1f),
                     onClick = { onOpenDestination(StudioSubScreen.PHOTO_EDITOR) }
@@ -434,8 +415,7 @@ fun StudioHomeScreen(
                     title = "CREATE\nDESIGN",
                     subtitle = "Templates, frames & text",
                     icon = Icons.Default.Palette,
-                    coverPhoto = designCover,
-                    gradientColors = listOf(Color(0xFF4C1D4B), Color(0xFF9D4E8C)),
+                    gradientColors = listOf(Color(0xFF3E1940), Color(0xFF813977)),
                     testTag = "studio_dest_create_design",
                     modifier = Modifier.weight(1f),
                     onClick = { onOpenDestination(StudioSubScreen.CREATE_DESIGN) }
@@ -450,8 +430,7 @@ fun StudioHomeScreen(
                     title = "BATCH\nSTUDIO",
                     subtitle = "Multi-photo workflows",
                     icon = Icons.Default.Layers,
-                    coverPhoto = batchCover,
-                    gradientColors = listOf(Color(0xFF0F3D3E), Color(0xFF2B7A78)),
+                    gradientColors = listOf(Color(0xFF0E3436), Color(0xFF226968)),
                     testTag = "studio_dest_batch_studio",
                     modifier = Modifier.weight(1f),
                     onClick = { onOpenDestination(StudioSubScreen.BATCH_STUDIO) }
@@ -460,8 +439,7 @@ fun StudioHomeScreen(
                     title = "MY\nCREATIONS",
                     subtitle = if (creationsCount == 0) "Projects & exports" else "$creationsCount saved items",
                     icon = Icons.Default.Collections,
-                    coverPhoto = creationsCover,
-                    gradientColors = listOf(Color(0xFF3B281E), Color(0xFF8C5B3C)),
+                    gradientColors = listOf(Color(0xFF332219), Color(0xFF7A4E32)),
                     testTag = "studio_dest_my_creations",
                     modifier = Modifier.weight(1f),
                     onClick = { onOpenDestination(StudioSubScreen.MY_CREATIONS) }
@@ -664,13 +642,11 @@ private fun StudioDestinationHeroTile(
     subtitle: String,
     badgeText: String,
     icon: ImageVector,
-    coverPhoto: PhotoEntity?,
     gradientColors: List<Color>,
     accentColor: Color,
     testTag: String,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
@@ -683,27 +659,25 @@ private fun StudioDestinationHeroTile(
             .testTag(testTag)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (coverPhoto != null) {
-                val req = remember(coverPhoto.id, coverPhoto.filePath) {
-                    PhotoImageProcessor.buildThumbnailRequest(context, coverPhoto.filePath, 800, 380)
-                }
-                AsyncImage(
-                    model = req,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(
-                                gradientColors[0].copy(alpha = if (coverPhoto != null) 0.90f else 1f),
-                                gradientColors[1].copy(alpha = if (coverPhoto != null) 0.62f else 0.92f)
-                            )
+                            colors = listOf(gradientColors[0], gradientColors[1])
                         )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .size(110.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent)
+                        ),
+                        shape = CircleShape
                     )
             )
             Row(
@@ -772,17 +746,15 @@ private fun StudioDestinationGridTile(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    coverPhoto: PhotoEntity?,
     gradientColors: List<Color>,
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
         modifier = modifier
             .height(152.dp)
             .clip(RoundedCornerShape(22.dp))
@@ -790,27 +762,24 @@ private fun StudioDestinationGridTile(
             .testTag(testTag)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (coverPhoto != null) {
-                val req = remember(coverPhoto.id, coverPhoto.filePath) {
-                    PhotoImageProcessor.buildThumbnailRequest(context, coverPhoto.filePath, 460, 420)
-                }
-                AsyncImage(
-                    model = req,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                gradientColors[0].copy(alpha = if (coverPhoto != null) 0.55f else 1f),
-                                gradientColors[1].copy(alpha = if (coverPhoto != null) 0.88f else 0.96f)
-                            )
+                            colors = listOf(gradientColors[0], gradientColors[1])
                         )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(82.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.12f), Color.Transparent)
+                        ),
+                        shape = CircleShape
                     )
             )
             Column(

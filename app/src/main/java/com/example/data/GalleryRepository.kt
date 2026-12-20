@@ -12,6 +12,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -31,6 +33,8 @@ class GalleryRepository(
     private val mediaStoreRepository: MediaStoreImageRepository = MediaStoreImageRepository(context)
 ) {
     private val syncMutex = Mutex()
+    val faceIndexer = com.example.face.BackgroundFaceIndexer(context, photoDao)
+    val faceIndexingUiState: kotlinx.coroutines.flow.StateFlow<com.example.face.FaceIndexingUiState> = faceIndexer.uiState
     val deviceImagePathsFlow: Flow<List<String>> = mediaStoreRepository.observeImageFilePaths()
 
     suspend fun getDeviceImageFilePaths(preferContentUri: Boolean = true): List<String> {
@@ -207,43 +211,44 @@ class GalleryRepository(
                 val lastSyncSec = prefs.getLong("last_mediastore_sync_sec", 0L)
                 val nowSec = System.currentTimeMillis() / 1000L
 
-                val existingPhotos = photoDao.getAllPhotosOnce()
-                val invalidExistingIds = existingPhotos
-                    .filterNot { photo ->
+                val isDeltaSync = !forceRescan && lastSyncSec > 0L
+                val existingRows = photoDao.getSyncIndexRowsOnce()
+                val actualDeltaSync = isDeltaSync && existingRows.isNotEmpty()
+
+                val invalidExistingIds = existingRows
+                    .filterNot { row ->
                         PhotoImageProcessor.isValidMediaFile(
-                            mimeType = photo.mimeType,
-                            fileNameOrPath = photo.fileName.ifBlank { photo.filePath }
+                            mimeType = null,
+                            fileNameOrPath = row.fileName.ifBlank { row.filePath }
                         )
                     }
                     .map { it.id }
                 if (invalidExistingIds.isNotEmpty()) {
                     photoDao.deletePhotosByIds(invalidExistingIds)
                 }
-                val validExistingPhotos = if (invalidExistingIds.isEmpty()) {
-                    existingPhotos
+                val validExistingRows = if (invalidExistingIds.isEmpty()) {
+                    existingRows
                 } else {
                     val invalidSet = invalidExistingIds.toHashSet()
-                    existingPhotos.filterNot { it.id in invalidSet }
+                    existingRows.filterNot { it.id in invalidSet }
                 }
 
-                val isDeltaSync = !forceRescan && validExistingPhotos.isNotEmpty() && lastSyncSec > 0L
-
                 // Only run full deduplication on initial sync or explicit rescan
-                val activePhotos = if (!isDeltaSync && validExistingPhotos.size > 1) {
-                    val seenKeys = HashMap<String, PhotoEntity>(validExistingPhotos.size)
+                val activeRows = if (!actualDeltaSync && validExistingRows.size > 1) {
+                    val seenKeys = HashMap<String, PhotoSyncIndexRow>(validExistingRows.size)
                     val duplicateIdsToDelete = mutableListOf<Long>()
-                    for (photo in validExistingPhotos) {
-                        val canonicalKey = "${photo.fileName}:${photo.sizeBytes}"
+                    for (row in validExistingRows) {
+                        val canonicalKey = "${row.fileName}:${row.sizeBytes}"
                         val existing = seenKeys[canonicalKey]
                         if (existing != null) {
-                            if (photo.filePath.startsWith("content://") && !existing.filePath.startsWith("content://")) {
+                            if (row.filePath.startsWith("content://") && !existing.filePath.startsWith("content://")) {
                                 duplicateIdsToDelete.add(existing.id)
-                                seenKeys[canonicalKey] = photo
+                                seenKeys[canonicalKey] = row
                             } else {
-                                duplicateIdsToDelete.add(photo.id)
+                                duplicateIdsToDelete.add(row.id)
                             }
                         } else {
-                            seenKeys[canonicalKey] = photo
+                            seenKeys[canonicalKey] = row
                         }
                     }
                     if (duplicateIdsToDelete.isNotEmpty()) {
@@ -251,25 +256,25 @@ class GalleryRepository(
                     }
                     seenKeys.values
                 } else {
-                    validExistingPhotos
+                    validExistingRows
                 }
 
-                val existingPaths = HashSet<String>(activePhotos.size * 2)
-                val existingByMediaId = HashMap<Long, PhotoEntity>(activePhotos.size)
-                val existingByRawPath = HashMap<String, PhotoEntity>()
+                val existingPaths = HashSet<String>(activeRows.size * 2)
+                val existingByMediaId = HashMap<Long, PhotoSyncIndexRow>(activeRows.size)
+                val existingByRawPath = HashMap<String, PhotoSyncIndexRow>()
 
-                for (photo in activePhotos) {
-                    existingPaths.add(photo.filePath)
-                    extractMediaIdFromPathOrUri(photo.filePath)?.let { id ->
-                        existingByMediaId[id] = photo
+                for (row in activeRows) {
+                    existingPaths.add(row.filePath)
+                    extractMediaIdFromPathOrUri(row.filePath)?.let { id ->
+                        existingByMediaId[id] = row
                     }
-                    if (!photo.filePath.startsWith("content://")) {
-                        existingByRawPath[photo.filePath] = photo
+                    if (!row.filePath.startsWith("content://")) {
+                        existingByRawPath[row.filePath] = row
                     }
                 }
 
                 val deltaThresholdSec = (lastSyncSec - 60L).coerceAtLeast(0L)
-                val selectionArgs = if (isDeltaSync) {
+                val selectionArgs = if (actualDeltaSync) {
                     val threshold = deltaThresholdSec.toString()
                     arrayOf(threshold, threshold)
                 } else {
@@ -277,14 +282,14 @@ class GalleryRepository(
                 }
 
                 var totalAddedOrRepaired = 0
-                var firstBatchFlushed = existingPhotos.isNotEmpty()
-                val pendingInsertBatch = ArrayList<PhotoEntity>(320)
+                var firstBatchFlushed = existingRows.isNotEmpty()
+                val pendingInsertBatch = ArrayList<PhotoEntity>(620)
                 val discoveredAlbums = HashSet<String>()
                 val seenMediaIds = HashSet<Long>()
                 val seenFileKeys = HashSet<String>()
 
                 val scannedImages = mediaStoreRepository.scanDeviceImages(
-                    sinceTimestampSec = if (isDeltaSync) deltaThresholdSec else null,
+                    sinceTimestampSec = if (actualDeltaSync) deltaThresholdSec else null,
                     includePublicDirectoryFallback = false
                 )
 
@@ -301,16 +306,20 @@ class GalleryRepository(
 
                     if (existingMatch != null) {
                         if (existingMatch.filePath != contentUriString) {
-                            photoDao.updatePhoto(
-                                existingMatch.copy(
-                                    filePath = contentUriString,
-                                    isTrashed = if (forceRescan) false else existingMatch.isTrashed
+                            photoDao.getPhotoById(existingMatch.id)?.let { full ->
+                                photoDao.updatePhoto(
+                                    full.copy(
+                                        filePath = contentUriString,
+                                        isTrashed = if (forceRescan) false else full.isTrashed
+                                    )
                                 )
-                            )
-                            totalAddedOrRepaired++
+                                totalAddedOrRepaired++
+                            }
                         } else if (forceRescan && existingMatch.isTrashed) {
-                            photoDao.updatePhoto(existingMatch.copy(isTrashed = false, trashedAt = null))
-                            totalAddedOrRepaired++
+                            photoDao.getPhotoById(existingMatch.id)?.let { full ->
+                                photoDao.updatePhoto(full.copy(isTrashed = false, trashedAt = null))
+                                totalAddedOrRepaired++
+                            }
                         }
                         continue
                     }
@@ -362,8 +371,8 @@ class GalleryRepository(
                     totalAddedOrRepaired++
 
                     // Flush the first 24 photos immediately so the first screen appears in <50ms,
-                    // then flush in large 300-item chunks to avoid excessive Room Flow emissions
-                    val batchLimit = if (!firstBatchFlushed) 24 else 300
+                    // then flush in large 600-item chunks to halve Room Flow re-emissions on huge libraries
+                    val batchLimit = if (!firstBatchFlushed) 24 else 600
                     if (pendingInsertBatch.size >= batchLimit) {
                         firstBatchFlushed = true
                         photoDao.insertPhotos(pendingInsertBatch.toList())
@@ -387,7 +396,7 @@ class GalleryRepository(
                         MediaStore.Video.Media.DURATION,
                         MediaStore.Video.Media.DATA
                     )
-                    val videoSelection = if (isDeltaSync) {
+                    val videoSelection = if (actualDeltaSync) {
                         "${MediaStore.Video.Media.DATE_ADDED} >= ? OR ${MediaStore.Video.Media.DATE_MODIFIED} >= ?"
                     } else null
                     resolver.query(
@@ -494,7 +503,7 @@ class GalleryRepository(
                 }
 
                 // Fallback directory walk ONLY when MediaStore returned zero items and DB is empty
-                if (!isDeltaSync && seenMediaIds.isEmpty() && validExistingPhotos.isEmpty()) {
+                if (!actualDeltaSync && seenMediaIds.isEmpty() && validExistingRows.isEmpty()) {
                     val publicDirsToScan = listOfNotNull(
                         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
                         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
@@ -635,7 +644,6 @@ class GalleryRepository(
         val familyWalk = byFileName["IMG_2026_FAMILY_SUNSET_WALK.jpg"]
         val liamPhoto = byFileName["IMG_2026_LIAM_COFFEE.jpg"]
         val parkBurst = byFileName["IMG_2026_PARK_STROLL_BURST.jpg"]
-        val rexPhoto = byFileName["IMG_2026_REX_PARK.jpg"]
 
         val existingPersons = photoDao.getAllPersonsOnce()
         if (existingPersons.isEmpty() && maya1y != null) {
@@ -658,14 +666,6 @@ class GalleryRepository(
                     seedColorHex = "#D9822B"
                 )
             )
-            val rexId = photoDao.insertPerson(
-                PersonClusterEntity(
-                    name = "Rex",
-                    avatarPhotoPath = (rexPhoto ?: maya6m ?: maya1y).filePath,
-                    seedColorHex = "#4A7C59",
-                    isPet = true
-                )
-            )
             val unnamedId = photoDao.insertPerson(
                 PersonClusterEntity(
                     name = "",
@@ -685,9 +685,6 @@ class GalleryRepository(
             if (liamPhoto != null) {
                 tags.add(PhotoFaceTagEntity(photoId = liamPhoto.id, personId = liamId, leftFrac = 0.31f, topFrac = 0.19f, rightFrac = 0.69f, bottomFrac = 0.57f))
             }
-            if (rexPhoto != null) {
-                tags.add(PhotoFaceTagEntity(photoId = rexPhoto.id, personId = rexId, leftFrac = 0.32f, topFrac = 0.24f, rightFrac = 0.68f, bottomFrac = 0.60f))
-            }
             if (parkBurst != null) {
                 tags.add(PhotoFaceTagEntity(photoId = parkBurst.id, personId = unnamedId, leftFrac = 0.36f, topFrac = 0.24f, rightFrac = 0.64f, bottomFrac = 0.54f))
             }
@@ -695,6 +692,10 @@ class GalleryRepository(
                 photoDao.insertFaceTags(tags)
             }
         }
+    }
+
+    suspend fun runAutomaticFaceIndexing(): Int = withContext(Dispatchers.IO) {
+        faceIndexer.indexPendingPhotos()
     }
 
     suspend fun renamePerson(personId: Long, newName: String) {
@@ -715,7 +716,25 @@ class GalleryRepository(
     suspend fun mergePersons(sourcePersonId: Long, targetPersonId: Long) {
         if (sourcePersonId == targetPersonId) return
         photoDao.reassignFaceTags(sourcePersonId, targetPersonId)
+        photoDao.reassignFaceEmbeddings(sourcePersonId, targetPersonId)
         photoDao.markPersonMerged(sourcePersonId, targetPersonId)
+        faceIndexer.refreshReferencesForPerson(targetPersonId)
+    }
+
+    /**
+     * Removes incorrectly matched photos from a person profile and records persistent
+     * negative feedback so future automatic indexing will not re-assign them.
+     */
+    suspend fun removePhotosFromPerson(personId: Long, photoIds: List<Long>) = withContext(Dispatchers.IO) {
+        if (photoIds.isEmpty()) return@withContext
+        photoDao.deleteFaceTagsForPersonPhotos(personId, photoIds)
+        photoDao.unlinkEmbeddingsFromPerson(personId, photoIds)
+        photoDao.insertFaceExclusions(photoIds.map { FaceExclusionEntity(photoId = it, personId = personId) })
+        faceIndexer.refreshReferencesForPerson(personId)
+        // If no photos remain on this person profile, keep it hidden cleanly
+        if (photoDao.getFaceTagsForPerson(personId).isEmpty()) {
+            photoDao.setPersonHidden(personId, true)
+        }
     }
 
     suspend fun setupGrowthTimeline(personId: Long, childName: String, dobMs: Long) {
@@ -1317,13 +1336,33 @@ class GalleryRepository(
             )
         }
 
-        if (saveAsCopy) {
+        val savedEntity = if (saveAsCopy) {
             val newId = photoDao.insertPhoto(entity)
             entity.copy(id = newId)
         } else {
             photoDao.updatePhoto(entity)
             entity
         }
+
+        val resolvedRecipe = com.example.ui.studio.StudioPreferenceStore
+            .loadPhotoEditHistory(context, original.id)
+            ?.serialize()
+            .orEmpty()
+        val now = System.currentTimeMillis()
+        photoDao.insertCreativeProject(
+            CreativeProjectEntity(
+                title = "${original.title} • Edited",
+                type = CreativeProjectTypes.EDIT,
+                sourcePhotoPath = original.filePath,
+                outputPhotoPath = savedEntity.filePath,
+                recipeJson = resolvedRecipe,
+                status = CreativeProjectStatuses.EXPORTED,
+                toolName = "Photo Editor",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        savedEntity
     }
 
     suspend fun compressPhotoBatch(
@@ -1331,29 +1370,35 @@ class GalleryRepository(
         format: String,
         quality: Int,
         scalePercent: Int,
-        preserveExif: Boolean
+        preserveExif: Boolean,
+        onProgress: suspend (completed: Int, succeeded: Int, failed: Int) -> Unit = { _, _, _ -> }
     ): List<PhotoEntity> = withContext(Dispatchers.IO) {
         val galleryDir = PhotoImageProcessor.getGalleryDirectory(context)
         val ext = format.lowercase()
         val results = mutableListOf<PhotoEntity>()
+        var failedCount = 0
 
         photoDao.insertCustomAlbum(
             CustomAlbumEntity("Compressed", "Optimized lightweight copies")
         )
 
-        for (photo in targets) {
+        targets.forEachIndexed { idx, photo ->
+            currentCoroutineContext().ensureActive()
             val safeName = photo.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "photo" }
-            val targetFile = File(galleryDir, "OPT_${System.currentTimeMillis()}_${safeName}.$ext")
-            val (success, _, newBytes) = com.example.ui.studio.StudioImageEngine.compressAndOptimize(
-                context = context,
-                sourcePath = photo.filePath,
-                targetFile = targetFile,
-                format = format,
-                quality = quality,
-                scalePercent = scalePercent,
-                preserveExif = preserveExif
-            )
-            if (success) {
+            val targetFile = File(galleryDir, "OPT_${System.currentTimeMillis()}_${idx}_${safeName}.$ext")
+            val outcome = runCatching {
+                com.example.ui.studio.StudioImageEngine.compressAndOptimize(
+                    context = context,
+                    sourcePath = photo.filePath,
+                    targetFile = targetFile,
+                    format = format,
+                    quality = quality,
+                    scalePercent = scalePercent,
+                    preserveExif = preserveExif
+                )
+            }.getOrNull()
+            if (outcome != null && outcome.first && targetFile.exists()) {
+                val newBytes = outcome.third
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(targetFile.absolutePath, opts)
                 val w = opts.outWidth.takeIf { it > 0 } ?: photo.width
@@ -1372,7 +1417,26 @@ class GalleryRepository(
                 )
                 val id = photoDao.insertPhoto(newEntity)
                 results.add(newEntity.copy(id = id))
+            } else {
+                failedCount++
             }
+            onProgress(idx + 1, results.size, failedCount)
+        }
+
+        if (results.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            photoDao.insertCreativeProject(
+                CreativeProjectEntity(
+                    title = "Batch $format • ${results.size} Photos",
+                    type = CreativeProjectTypes.BATCH,
+                    sourcePhotoPath = targets.firstOrNull()?.filePath.orEmpty(),
+                    outputPhotoPath = results.first().filePath,
+                    status = CreativeProjectStatuses.EXPORTED,
+                    toolName = "Compress $format",
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
         }
         results
     }
@@ -1557,19 +1621,35 @@ class GalleryRepository(
         photoDao.insertCustomAlbum(
             CustomAlbumEntity("Collages", "Creative Studio Photo Collages")
         )
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(targetFile.absolutePath, boundsOpts)
+        val now = System.currentTimeMillis()
         val entity = PhotoEntity(
-            title = "Collage ${System.currentTimeMillis() % 10000}",
+            title = "Collage ${now % 10000}",
             filePath = targetFile.absolutePath,
             albumName = "Collages",
             tags = "Collage,Studio,Creative",
             mimeType = "image/jpeg",
-            dateTaken = System.currentTimeMillis(),
+            dateTaken = now,
             sizeBytes = targetFile.length(),
-            width = 2048,
-            height = 2048
+            width = boundsOpts.outWidth.takeIf { it > 0 } ?: 2048,
+            height = boundsOpts.outHeight.takeIf { it > 0 } ?: 2048
         )
         val id = photoDao.insertPhoto(entity)
-        entity.copy(id = id)
+        val savedEntity = entity.copy(id = id)
+        photoDao.insertCreativeProject(
+            CreativeProjectEntity(
+                title = "Collage • ${layoutMode.label}",
+                type = CreativeProjectTypes.COLLAGE,
+                sourcePhotoPath = photoPaths.firstOrNull().orEmpty(),
+                outputPhotoPath = savedEntity.filePath,
+                status = CreativeProjectStatuses.EXPORTED,
+                toolName = layoutMode.label,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        savedEntity
     }
 
     suspend fun combineScreenshots(
@@ -1639,18 +1719,36 @@ class GalleryRepository(
         photoDao.insertCustomAlbum(
             CustomAlbumEntity("RAW Develop", "Developed RAW/DNG master photographs")
         )
+        val rawBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(targetFile.absolutePath, rawBounds)
+        val now = System.currentTimeMillis()
         val entity = photo.copy(
             id = 0,
             title = "${photo.title} (Dev)",
             filePath = targetFile.absolutePath,
             albumName = "RAW Develop",
             mimeType = "image/jpeg",
-            dateTaken = System.currentTimeMillis(),
+            dateTaken = now,
+            width = rawBounds.outWidth.takeIf { it > 0 } ?: photo.width,
+            height = rawBounds.outHeight.takeIf { it > 0 } ?: photo.height,
             sizeBytes = targetFile.length(),
             tags = (photo.tagList + listOf("RAW", "Developed")).distinct().joinToString(",")
         )
         val id = photoDao.insertPhoto(entity)
-        entity.copy(id = id)
+        val savedEntity = entity.copy(id = id)
+        photoDao.insertCreativeProject(
+            CreativeProjectEntity(
+                title = "${photo.title} • RAW Developed",
+                type = CreativeProjectTypes.EDIT,
+                sourcePhotoPath = photo.filePath,
+                outputPhotoPath = savedEntity.filePath,
+                status = CreativeProjectStatuses.EXPORTED,
+                toolName = "RAW Developer",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        savedEntity
     }
 
     suspend fun executeBatchStudioAction(
@@ -1659,29 +1757,40 @@ class GalleryRepository(
         presetId: String?,
         cropRatio: CropAspectRatio = CropAspectRatio.ORIGINAL,
         filterIntensity: Float = 1f,
-        rotationDegrees: Int = 0
+        rotationDegrees: Int = 0,
+        onProgress: suspend (completed: Int, succeeded: Int, failed: Int) -> Unit = { _, _, _ -> }
     ): Int = withContext(Dispatchers.IO) {
         var processed = 0
+        var failedCount = 0
+        var firstOutputPath = ""
         val galleryDir = PhotoImageProcessor.getGalleryDirectory(context)
         when (mode) {
             com.example.ui.studio.BatchActionMode.APPLY_FILTER,
             com.example.ui.studio.BatchActionMode.BATCH_EDIT -> {
+                photoDao.insertCustomAlbum(
+                    CustomAlbumEntity("Batch Edits", "Batch filtered, cropped & rotated exports")
+                )
                 val filter: com.example.ui.studio.StudioFilterItem? = if (presetId != null && presetId != "none") {
                     com.example.ui.studio.CinematicFilterCatalog.findFilter(presetId)
                 } else null
-                for (photo in targets) {
+                targets.forEachIndexed { idx, photo ->
+                    currentCoroutineContext().ensureActive()
                     val safeName = photo.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "batch" }
-                    val targetFile = File(galleryDir, "BATCH_${System.currentTimeMillis()}_${safeName}.jpg")
-                    val ok = com.example.ui.studio.StudioImageEngine.processAndExportPhoto(
-                        context = context,
-                        sourcePathOrUri = photo.filePath,
-                        targetFile = targetFile,
-                        cropRatio = cropRatio,
-                        rotationDegrees = rotationDegrees,
-                        filterMatrix = filter?.matrixArray,
-                        filterIntensity = filterIntensity
-                    )
+                    val targetFile = File(galleryDir, "BATCH_${System.currentTimeMillis()}_${idx}_${safeName}.jpg")
+                    val ok = runCatching {
+                        com.example.ui.studio.StudioImageEngine.processAndExportPhoto(
+                            context = context,
+                            sourcePathOrUri = photo.filePath,
+                            targetFile = targetFile,
+                            cropRatio = cropRatio,
+                            rotationDegrees = rotationDegrees,
+                            filterMatrix = filter?.matrixArray,
+                            filterIntensity = filterIntensity
+                        )
+                    }.getOrDefault(false)
                     if (ok && targetFile.exists()) {
+                        val batchBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(targetFile.absolutePath, batchBounds)
                         val tagsList = photo.tagList.toMutableList()
                         tagsList.add("Batch")
                         if (filter != null) tagsList.add(filter.name)
@@ -1692,24 +1801,45 @@ class GalleryRepository(
                             filePath = targetFile.absolutePath,
                             albumName = "Batch Edits",
                             dateTaken = System.currentTimeMillis(),
+                            width = batchBounds.outWidth.takeIf { it > 0 } ?: photo.width,
+                            height = batchBounds.outHeight.takeIf { it > 0 } ?: photo.height,
                             sizeBytes = targetFile.length(),
                             tags = tagsList.distinct().joinToString(",")
                         )
                         photoDao.insertPhoto(entity)
+                        if (firstOutputPath.isBlank()) firstOutputPath = targetFile.absolutePath
                         processed++
+                    } else {
+                        failedCount++
                     }
+                    onProgress(idx + 1, processed, failedCount)
+                }
+                if (processed > 0) {
+                    val now = System.currentTimeMillis()
+                    photoDao.insertCreativeProject(
+                        CreativeProjectEntity(
+                            title = "Batch • $processed Photos",
+                            type = CreativeProjectTypes.BATCH,
+                            sourcePhotoPath = targets.firstOrNull()?.filePath.orEmpty(),
+                            outputPhotoPath = firstOutputPath,
+                            status = CreativeProjectStatuses.EXPORTED,
+                            toolName = mode.label,
+                            createdAt = now,
+                            updatedAt = now
+                        )
+                    )
                 }
             }
             com.example.ui.studio.BatchActionMode.COMPRESS -> {
-                val results = compressPhotoBatch(targets, "WebP", 80, 85, true)
+                val results = compressPhotoBatch(targets, "WebP", 80, 85, true, onProgress)
                 processed = results.size
             }
             com.example.ui.studio.BatchActionMode.RESIZE_50 -> {
-                val results = compressPhotoBatch(targets, "JPEG", 90, 50, true)
+                val results = compressPhotoBatch(targets, "JPEG", 90, 50, true, onProgress)
                 processed = results.size
             }
             com.example.ui.studio.BatchActionMode.CONVERT_JPEG -> {
-                val results = compressPhotoBatch(targets, "JPEG", 94, 100, true)
+                val results = compressPhotoBatch(targets, "JPEG", 94, 100, true, onProgress)
                 processed = results.size
             }
         }

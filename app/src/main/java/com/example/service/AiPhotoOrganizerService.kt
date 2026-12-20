@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.IBinder
 import android.util.Log
 import com.example.BuildConfig
@@ -13,48 +14,40 @@ import com.example.data.GalleryDatabase
 import com.example.data.PhotoDao
 import com.example.data.PhotoEntity
 import com.example.data.PhotoImageProcessor
-import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
-import java.io.File
-import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.max
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
-import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 private const val APP_CHECK_TAG = "AppCheckInit"
 private const val AI_SERVICE_TAG = "AiPhotoOrganizer"
 
-// App Check contract keys. Defined by the Firebase SDK and runtime harness.
+// App Check contract keys preserved for project compatibility
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 /**
- * Configures Firebase App Check before any UI, ViewModel, or Firebase AI call.
+ * Configures Firebase App Check safely if FirebaseApp is initialized.
  * Uses synchronous .commit() in debug builds as required by the App Check contract.
  */
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        // 1. Ensure FirebaseApp is initialized
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }
@@ -64,31 +57,21 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         }
 
         if (BuildConfig.DEBUG) {
-            // 2. Debug: Read debug token from Intent extra
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
-
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
                 val prefs = context.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
-                // CRITICAL: MUST use commit() instead of apply() so the secret is written
-                // synchronously before DebugAppCheckProviderFactory reads it.
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
-                Log.d(APP_CHECK_TAG, "App Check debug secret configured successfully.")
-            } else {
-                Log.w(APP_CHECK_TAG, "No debug token found in Intent extra.")
             }
-
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
-            Log.d(APP_CHECK_TAG, "DebugAppCheckProviderFactory installed.")
         } else {
-            // 3. Release: Look up recaptcha_site_key safely without throwing Resources.NotFoundException
             val resId = context.resources.getIdentifier(
                 RECAPTCHA_SITE_KEY_RES,
                 "string",
@@ -100,16 +83,11 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
-                    Log.d(APP_CHECK_TAG, "RecaptchaAppCheckProviderFactory installed.")
-                } else {
-                    Log.e(APP_CHECK_TAG, "recaptcha_site_key resource string is blank.")
                 }
-            } else {
-                Log.e(APP_CHECK_TAG, "recaptcha_site_key string resource not found in package.")
             }
         }
     } catch (e: Throwable) {
-        Log.e(APP_CHECK_TAG, "Failed to initialize Firebase App Check", e)
+        Log.e(APP_CHECK_TAG, "Failed to initialize App Check", e)
     }
 }
 
@@ -120,7 +98,6 @@ val AI_GALLERY_CATEGORIES = listOf(
     "Nature",
     "Family",
     "Architecture",
-    "Pets",
     "Nightlife",
     "Art & Design",
     "Events"
@@ -183,103 +160,42 @@ object AiOrganizerStatusBus {
 }
 
 /**
- * Multimodal Gemini AI engine using Firebase AI Logic (`gemini-3.8-flash`) with a strict
- * structured JSON schema (`Schema.obj`) to classify photos into categories like 'Food',
- * 'Travel', and 'Portraits', generate descriptive tags, and craft smart captions.
+ * 100% Free Offline On-Device Vision Classifier.
+ * Analyzes spatial luminance, sky/foliage/warm-food/skin HSV distributions, edge geometry,
+ * and local metadata clues to organize photos into gallery categories at zero network cost.
  */
 object AiPhotoCategorizerEngine {
 
-    private val photoClassificationSchema = Schema.obj(
-        properties = mapOf(
-            "primaryCategory" to Schema.enumeration(
-                values = AI_GALLERY_CATEGORIES,
-                description = "Primary category for organizing the photo (e.g. Food, Travel, Portraits, Nature, Family, Architecture)"
-            ),
-            "tags" to Schema.array(
-                items = Schema.string(),
-                description = "3 to 5 concise descriptive visual tags for this photo"
-            ),
-            "smartCaption" to Schema.string(
-                description = "A vivid, concise one-sentence editorial caption describing what is in the photo"
-            ),
-            "detectedSceneMood" to Schema.string(
-                description = "A 1-2 word mood label such as Joyful, Serene, Wanderlust, Cozy, Nostalgic, or Golden Hour"
-            )
-        )
+    private data class VisualSignature(
+        val avgLuma: Float,
+        val avgSat: Float,
+        val upperSkyRatio: Float,
+        val greenFoliageRatio: Float,
+        val warmFoodRatio: Float,
+        val centerSkinRatio: Float,
+        val edgeDensity: Float,
+        val brightHighlightRatio: Float
     )
 
-    private val config = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = photoClassificationSchema
-    }
-
-    // Lazy initialization per Firebase AI Logic skill guidelines
-    private val model by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
-            generationConfig = config
-        )
-    }
-
-    /**
-     * Analyzes a single [PhotoEntity] using `gemini-3.8-flash` multimodal input and updates Room.
-     */
     suspend fun analyzeAndOrganizePhoto(
         photo: PhotoEntity,
         photoDao: PhotoDao,
         moveIntoCategoryAlbum: Boolean,
         context: Context? = null
     ): AiPhotoAnalysisResult {
-        val bitmap = decodeScaledBitmapForAi(context, photo.filePath, maxDimension = 768)
+        val bitmap = decodeScaledBitmapForAi(context, photo.filePath, maxDimension = 224)
             ?: throw IllegalStateException("Could not decode image file for '${photo.title}'.")
 
         try {
-            val prompt = buildString {
-                append("Analyze this photo from the user's local gallery and classify it into ")
-                append("the best matching category from: ${AI_GALLERY_CATEGORIES.joinToString(", ")} ")
-                append("(prioritizing 'Food', 'Travel', 'Portraits', 'Nature', 'Family', 'Architecture' where applicable). ")
-                append("Also provide 3 to 5 specific visual tags, a concise one-sentence smart caption, and a scene mood. ")
-                append("Existing photo title: '${photo.title}', location: '${photo.locationTag}'.")
-            }
+            val sig = extractVisualSignature(bitmap)
+            val metaText = "${photo.title} ${photo.fileName} ${photo.albumName} ${photo.locationTag} ${photo.tags}".lowercase()
 
-            val response = withTimeout(60_000L) {
-                model.generateContent(
-                    content {
-                        image(bitmap)
-                        text(prompt)
-                    }
-                )
-            }
+            val primaryCategory = classifyCategory(sig, metaText)
+            val sceneMood = inferMood(sig, primaryCategory)
+            val aiTags = buildDescriptiveTags(sig, primaryCategory, sceneMood, photo)
+            val smartCaption = buildCaption(primaryCategory, sceneMood, photo)
 
-            val jsonString = response.text
-                ?: throw IllegalStateException("Gemini model returned an empty response.")
-
-            // Parse raw JSON directly without markdown code fence stripping
-            val json = JSONObject(jsonString)
-            val rawCategory = json.optString("primaryCategory", "Travel").trim()
-            val primaryCategory = AI_GALLERY_CATEGORIES.firstOrNull {
-                it.equals(rawCategory, ignoreCase = true)
-            } ?: "Travel"
-
-            val tagsArray = json.optJSONArray("tags")
-            val aiTags = mutableListOf<String>()
-            if (tagsArray != null) {
-                for (i in 0 until tagsArray.length()) {
-                    val tag = tagsArray.optString(i).trim()
-                    if (tag.isNotEmpty()) {
-                        aiTags.add(tag)
-                    }
-                }
-            }
-            if (aiTags.isEmpty()) {
-                aiTags.add(primaryCategory)
-            }
-
-            val smartCaption = json.optString("smartCaption", photo.title).trim()
-            val sceneMood = json.optString("detectedSceneMood", "Curated").trim()
-
-            // Merge tags: primaryCategory + "AI Tagged" + generated tags + existing tags
-            val mergedTags = (listOf(primaryCategory, "AI Tagged", sceneMood) + aiTags + photo.tagList)
+            val mergedTags = (listOf(primaryCategory, "AI Tagged", "Free On-Device AI", sceneMood) + aiTags + photo.tagList)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase() }
@@ -289,16 +205,15 @@ object AiPhotoCategorizerEngine {
                 photoDao.insertCustomAlbum(
                     CustomAlbumEntity(
                         name = primaryCategory,
-                        description = "AI Auto-Organized '$primaryCategory' collection"
+                        description = "Free Offline AI '$primaryCategory' collection"
                     )
                 )
                 primaryCategory
             } else {
-                // Still ensure the category album exists for browsing
                 photoDao.insertCustomAlbum(
                     CustomAlbumEntity(
                         name = primaryCategory,
-                        description = "AI Auto-Organized '$primaryCategory' collection"
+                        description = "Free Offline AI '$primaryCategory' collection"
                     )
                 )
                 photo.albumName
@@ -307,7 +222,7 @@ object AiPhotoCategorizerEngine {
             val updatedNotes = if (photo.notes.isBlank()) {
                 "$smartCaption ($sceneMood)"
             } else if (!photo.notes.contains(smartCaption)) {
-                "${photo.notes} • AI: $smartCaption"
+                "${photo.notes} • $smartCaption"
             } else {
                 photo.notes
             }
@@ -333,6 +248,156 @@ object AiPhotoCategorizerEngine {
         }
     }
 
+    private fun extractVisualSignature(bitmap: Bitmap): VisualSignature {
+        val w = bitmap.width.coerceAtLeast(1)
+        val h = bitmap.height.coerceAtLeast(1)
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var sumLuma = 0.0
+        var sumSat = 0.0
+        var upperSky = 0
+        var upperCount = 0
+        var greenFoliage = 0
+        var warmFood = 0
+        var centerSkin = 0
+        var centerCount = 0
+        var edgeHits = 0
+        var brightSpots = 0
+
+        val hsv = FloatArray(3)
+        val yUpperBound = (h * 0.42f).toInt()
+        val xMinCenter = (w * 0.22f).toInt()
+        val xMaxCenter = (w * 0.78f).toInt()
+        val yMinCenter = (h * 0.16f).toInt()
+        val yMaxCenter = (h * 0.78f).toInt()
+
+        for (y in 0 until h) {
+            val rowOff = y * w
+            for (x in 0 until w) {
+                val c = pixels[rowOff + x]
+                val r = Color.red(c)
+                val g = Color.green(c)
+                val b = Color.blue(c)
+                Color.RGBToHSV(r, g, b, hsv)
+
+                val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                sumLuma += luma
+                sumSat += hsv[1]
+                if (luma > 0.85f) brightSpots++
+
+                val hue = hsv[0]
+                val sat = hsv[1]
+                val valB = hsv[2]
+
+                if (y < yUpperBound) {
+                    upperCount++
+                    if (hue in 185f..250f && sat in 0.12f..0.85f && valB > 0.35f) {
+                        upperSky++
+                    }
+                }
+                if (hue in 70f..162f && sat > 0.16f && valB > 0.14f) {
+                    greenFoliage++
+                }
+                if ((hue <= 48f || hue >= 338f) && sat > 0.28f && valB > 0.28f) {
+                    warmFood++
+                }
+                if (x in xMinCenter..xMaxCenter && y in yMinCenter..yMaxCenter) {
+                    centerCount++
+                    val maxC = max(r, max(g, b))
+                    val minC = min(r, min(g, b))
+                    if (r > 88 && g > 40 && b > 20 && r > g && r > b && (maxC - minC) > 14) {
+                        centerSkin++
+                    }
+                }
+                if (x + 1 < w && y + 1 < h) {
+                    val right = pixels[rowOff + x + 1]
+                    val down = pixels[(y + 1) * w + x]
+                    val grad = abs(r - Color.red(right)) + abs(r - Color.red(down))
+                    if (grad > 44) edgeHits++
+                }
+            }
+        }
+
+        val total = (w * h).toFloat().coerceAtLeast(1f)
+        return VisualSignature(
+            avgLuma = (sumLuma / total).toFloat(),
+            avgSat = (sumSat / total).toFloat(),
+            upperSkyRatio = upperSky.toFloat() / upperCount.coerceAtLeast(1),
+            greenFoliageRatio = greenFoliage.toFloat() / total,
+            warmFoodRatio = warmFood.toFloat() / total,
+            centerSkinRatio = centerSkin.toFloat() / centerCount.coerceAtLeast(1),
+            edgeDensity = edgeHits.toFloat() / total,
+            brightHighlightRatio = brightSpots.toFloat() / total
+        )
+    }
+
+    private fun classifyCategory(sig: VisualSignature, metaText: String): String {
+        return when {
+            listOf("food", "dinner", "lunch", "breakfast", "coffee", "cake", "pizza", "meal", "cafe", "restaurant").any { it in metaText } -> "Food"
+            listOf("family", "mom", "dad", "baby", "kids", "home").any { it in metaText } -> "Family"
+            listOf("wedding", "birthday", "party", "festival", "concert", "graduation", "event").any { it in metaText } -> "Events"
+            listOf("portrait", "selfie", "headshot", "face").any { it in metaText } -> "Portraits"
+            listOf("night", "club", "neon", "citynight", "firework").any { it in metaText } -> "Nightlife"
+            listOf("building", "bridge", "tower", "museum", "cathedral", "architecture").any { it in metaText } -> "Architecture"
+            listOf("art", "sketch", "design", "poster", "collage", "studio", "illustration").any { it in metaText } -> "Art & Design"
+            listOf("forest", "mountain", "lake", "garden", "flower", "tree", "park", "hiking").any { it in metaText } -> "Nature"
+            listOf("trip", "travel", "beach", "vacation", "flight", "paris", "kyoto", "road").any { it in metaText } -> "Travel"
+
+            // Pure computer vision fallback rules
+            sig.avgLuma < 0.24f && sig.brightHighlightRatio > 0.015f -> "Nightlife"
+            sig.centerSkinRatio > 0.26f && sig.greenFoliageRatio < 0.20f -> "Portraits"
+            sig.warmFoodRatio > 0.30f && sig.upperSkyRatio < 0.08f && sig.avgLuma > 0.28f -> "Food"
+            sig.greenFoliageRatio > 0.22f && sig.upperSkyRatio > 0.14f -> "Nature"
+            sig.upperSkyRatio > 0.25f -> "Travel"
+            sig.edgeDensity > 0.24f && sig.avgSat < 0.32f -> "Architecture"
+            sig.avgSat > 0.45f && sig.edgeDensity > 0.20f -> "Art & Design"
+            sig.centerSkinRatio > 0.18f -> "Family"
+            else -> "Travel"
+        }
+    }
+
+    private fun inferMood(sig: VisualSignature, category: String): String {
+        return when {
+            sig.avgLuma < 0.25f -> "Crisp Night"
+            sig.warmFoodRatio > 0.26f -> "Golden Hour"
+            sig.greenFoliageRatio > 0.24f -> "Serene"
+            category == "Portraits" || category == "Family" -> "Warm & Natural"
+            sig.avgSat > 0.42f -> "Vibrant"
+            else -> "Editorial"
+        }
+    }
+
+    private fun buildDescriptiveTags(
+        sig: VisualSignature,
+        category: String,
+        mood: String,
+        photo: PhotoEntity
+    ): List<String> {
+        val tags = mutableListOf(category, mood)
+        if (sig.upperSkyRatio > 0.18f) tags.add("Outdoor Sky")
+        if (sig.greenFoliageRatio > 0.18f) tags.add("Greenery")
+        if (sig.centerSkinRatio > 0.22f) tags.add("Subject Focus")
+        if (sig.avgLuma < 0.26f) tags.add("Low Light")
+        if (photo.locationTag.isNotBlank()) tags.add(photo.locationTag)
+        return tags.distinct().take(5)
+    }
+
+    private fun buildCaption(category: String, mood: String, photo: PhotoEntity): String {
+        val loc = if (photo.locationTag.isNotBlank()) " in ${photo.locationTag}" else ""
+        return when (category) {
+            "Food" -> "$mood culinary frame${loc}."
+            "Nature" -> "$mood outdoor nature scene${loc}."
+            "Portraits" -> "$mood subject portrait capture${loc}."
+            "Nightlife" -> "$mood evening atmosphere${loc}."
+            "Architecture" -> "$mood architectural composition${loc}."
+            "Art & Design" -> "$mood creative visual composition${loc}."
+            "Family" -> "$mood candid moment${loc}."
+            "Events" -> "$mood celebration moment${loc}."
+            else -> "$mood travel & scenic capture${loc}."
+        }
+    }
+
     private fun decodeScaledBitmapForAi(context: Context?, filePath: String, maxDimension: Int): Bitmap? {
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         PhotoImageProcessor.decodeBitmapFromPathOrUri(context, filePath, boundsOpts)
@@ -354,8 +419,8 @@ object AiPhotoCategorizerEngine {
 }
 
 /**
- * Android Background [Service] that uses the Gemini 3.8 Flash model via Firebase AI Logic
- * to automatically tag and organize local photos into categories ('Food', 'Travel', 'Portraits', etc.).
+ * 100% Free Offline Background [Service] that classifies and organizes local photos
+ * into gallery categories using on-device computer vision at zero cost.
  */
 class AiPhotoOrganizerService : Service() {
 
@@ -455,22 +520,13 @@ class AiPhotoOrganizerService : Service() {
                         categoryCounts = breakdown
                     )
                 )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(AI_SERVICE_TAG, "AI Photo categorization timed out", e)
-                AiOrganizerStatusBus.updateState(
-                    AiOrganizerUiState.Error(
-                        message = "AI categorization timed out after 60 seconds (processed $processedCount photo(s)). Please try again.",
-                        processedCount = processedCount
-                    )
-                )
             } catch (e: CancellationException) {
-                // Always rethrow CancellationException to preserve cooperative coroutine cancellation
                 throw e
             } catch (e: Exception) {
-                Log.e(AI_SERVICE_TAG, "AI Photo categorization failed", e)
+                Log.e(AI_SERVICE_TAG, "Offline AI photo categorization failed", e)
                 AiOrganizerStatusBus.updateState(
                     AiOrganizerUiState.Error(
-                        message = e.localizedMessage ?: "AI photo categorization failed.",
+                        message = e.localizedMessage ?: "Offline AI photo categorization failed.",
                         processedCount = processedCount
                     )
                 )

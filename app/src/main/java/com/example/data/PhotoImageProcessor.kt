@@ -145,14 +145,22 @@ object PhotoImageProcessor {
     fun buildPreviewRequest(
         context: Context,
         pathOrUri: String,
-        maxDimensionPx: Int = 1800
+        maxDimensionPx: Int = 1440,
+        placeholderKeyOverride: coil.memory.MemoryCache.Key? = null
     ): coil.request.ImageRequest {
         val model = resolveCoilModel(pathOrUri)
-        val thumbKey = coil.memory.MemoryCache.Key("thumb_220_$pathOrUri")
+        val memCache = coil.Coil.imageLoader(context).memoryCache
+        val thumbKey220 = coil.memory.MemoryCache.Key("thumb_220_$pathOrUri")
+        val thumbKey160 = coil.memory.MemoryCache.Key("thumb_160_$pathOrUri")
+        val resolvedPlaceholder = placeholderKeyOverride ?: when {
+            memCache?.get(thumbKey220) != null -> thumbKey220
+            memCache?.get(thumbKey160) != null -> thumbKey160
+            else -> thumbKey220
+        }
         val previewKey = "preview_${maxDimensionPx}_$pathOrUri"
         return coil.request.ImageRequest.Builder(context)
             .data(model)
-            .placeholderMemoryCacheKey(thumbKey)
+            .placeholderMemoryCacheKey(resolvedPlaceholder)
             .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
             .diskCachePolicy(coil.request.CachePolicy.ENABLED)
             .memoryCacheKey(previewKey)
@@ -227,6 +235,117 @@ object PhotoImageProcessor {
                 val file = File(pathOrUri)
                 if (file.exists()) ExifInterface(file.absolutePath) else null
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Memory-safe bitmap decoder with power-of-2 subsampling and EXIF orientation normalization.
+     * Ensures studio pipelines never crash with OOM on large camera photos or render sideways.
+     */
+    fun decodeEditableBitmap(
+        context: Context?,
+        pathOrUri: String,
+        maxDimension: Int = 2048
+    ): Bitmap? {
+        if (pathOrUri.isBlank()) return null
+        val targetMax = maxDimension.coerceIn(64, 4096)
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        decodeBitmapFromPathOrUri(context, pathOrUri, boundsOpts)
+
+        val rawMax = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        var sampleSize = 1
+        if (rawMax > 0) {
+            while (rawMax / sampleSize > targetMax * 2) {
+                sampleSize *= 2
+            }
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = decodeBitmapFromPathOrUri(context, pathOrUri, decodeOpts)
+            ?: return null
+
+        val orientation = readExifFromPathOrUri(context, pathOrUri)
+            ?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            ?: ExifInterface.ORIENTATION_NORMAL
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+        }
+
+        val maxSide = maxOf(decoded.width, decoded.height)
+        if (maxSide > targetMax) {
+            val scale = targetMax.toFloat() / maxSide.toFloat()
+            matrix.postScale(scale, scale)
+        }
+
+        if (matrix.isIdentity) {
+            return if (decoded.config == Bitmap.Config.ARGB_8888) {
+                decoded
+            } else {
+                val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
+                decoded.recycle()
+                copy
+            }
+        }
+
+        return try {
+            val transformed = Bitmap.createBitmap(
+                decoded,
+                0,
+                0,
+                decoded.width,
+                decoded.height,
+                matrix,
+                true
+            )
+            if (transformed !== decoded) {
+                decoded.recycle()
+            }
+            transformed
+        } catch (_: OutOfMemoryError) {
+            decoded
+        }
+    }
+
+    fun saveShareTempBitmap(
+        context: Context,
+        bitmap: Bitmap,
+        namePrefix: String = "studio_share",
+        mimeType: String = "image/png"
+    ): File? {
+        return try {
+            val shareDir = File(context.cacheDir, "shared_studio").apply { mkdirs() }
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            shareDir.listFiles()?.forEach { old ->
+                if (old.lastModified() < cutoff) {
+                    runCatching { old.delete() }
+                }
+            }
+            val ext = if (mimeType == "image/png") "png" else "jpg"
+            val outFile = File(shareDir, "${namePrefix}_${System.currentTimeMillis()}.$ext")
+            val fmt = if (ext == "png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            FileOutputStream(outFile).use { out ->
+                bitmap.compress(fmt, 94, out)
+            }
+            if (outFile.exists() && outFile.length() > 0L) outFile else null
         } catch (_: Exception) {
             null
         }
@@ -408,7 +527,7 @@ object PhotoImageProcessor {
         customCropBounds: RectF? = null,
         context: Context? = null
     ): Triple<Int, Int, Long>? = withContext(Dispatchers.IO) {
-        val srcBitmap = decodeBitmapFromPathOrUri(context, sourceFilePath) ?: return@withContext null
+        val srcBitmap = decodeEditableBitmap(context, sourceFilePath) ?: return@withContext null
 
         // Step 1: Rotate & Flip via Matrix
         val geoMatrix = Matrix()
@@ -1653,7 +1772,7 @@ object PhotoImageProcessor {
         context: Context,
         memory: MemoryEntryEntity
     ): Triple<File, Int, Int>? = withContext(Dispatchers.IO) {
-        val srcBmp = decodeBitmapFromPathOrUri(context, memory.photoFilePath)
+        val srcBmp = decodeEditableBitmap(context, memory.photoFilePath, maxDimension = 1280)
         val cardWidth = 900
         val cardHeight = 1140
         val cardBmp = Bitmap.createBitmap(cardWidth, cardHeight, Bitmap.Config.ARGB_8888)
@@ -1800,7 +1919,7 @@ object PhotoImageProcessor {
 
         rects.forEachIndexed { idx, rect ->
             val path = photoPaths[idx % photoPaths.size]
-            val src = decodeBitmapFromPathOrUri(context, path)
+            val src = decodeEditableBitmap(context, path, maxDimension = 1280)
             if (src != null) {
                 canvas.save()
                 val clipPath = Path().apply {
@@ -1840,7 +1959,7 @@ object PhotoImageProcessor {
         watermarkText: String,
         includeDateAndExif: Boolean
     ): Triple<File, Int, Int>? = withContext(Dispatchers.IO) {
-        val srcBmp = decodeBitmapFromPathOrUri(context, photo.filePath) ?: return@withContext null
+        val srcBmp = decodeEditableBitmap(context, photo.filePath) ?: return@withContext null
         val mutableBmp = srcBmp.copy(Bitmap.Config.ARGB_8888, true)
         srcBmp.recycle()
 
@@ -1889,7 +2008,7 @@ object PhotoImageProcessor {
         jpegQuality: Int,
         replaceOriginal: Boolean
     ): Triple<File, Int, Int>? = withContext(Dispatchers.IO) {
-        val srcBmp = decodeBitmapFromPathOrUri(context, photo.filePath) ?: return@withContext null
+        val srcBmp = decodeEditableBitmap(context, photo.filePath, maxDimension = 3072) ?: return@withContext null
         val targetW = (srcBmp.width * scaleFactor).toInt().coerceAtLeast(320)
         val targetH = (srcBmp.height * scaleFactor).toInt().coerceAtLeast(240)
         val scaledBmp = if (targetW != srcBmp.width || targetH != srcBmp.height) {
@@ -1927,7 +2046,7 @@ object PhotoImageProcessor {
         showExifSignature: Boolean,
         customBadgeText: String = ""
     ): Triple<File, Int, Int>? = withContext(Dispatchers.IO) {
-        val srcBmp = decodeBitmapFromPathOrUri(context, photo.filePath) ?: return@withContext null
+        val srcBmp = decodeEditableBitmap(context, photo.filePath) ?: return@withContext null
         val pad = (min(srcBmp.width, srcBmp.height) * 0.11f).coerceAtLeast(52f)
         val hasFooter = showExifSignature || customBadgeText.isNotBlank()
         val bottomExtra = if (hasFooter) pad * 1.15f else pad * 0.25f
@@ -2022,7 +2141,7 @@ object PhotoImageProcessor {
     suspend fun exportExifStrippedFile(context: Context, photo: PhotoEntity): File? =
         withContext(Dispatchers.IO) {
             try {
-                val bmp = decodeBitmapFromPathOrUri(context, photo.filePath) ?: return@withContext null
+                val bmp = decodeEditableBitmap(context, photo.filePath, maxDimension = 3072) ?: return@withContext null
                 val shareDir = File(context.cacheDir, "shared_clean").apply { mkdirs() }
                 val cleanName = photo.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "photo" }
                 val outFile = File(shareDir, "CLEAN_${System.currentTimeMillis()}_${cleanName.take(24)}.jpg")

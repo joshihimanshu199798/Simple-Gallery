@@ -69,7 +69,7 @@ object StudioImageEngine {
         quality: Int = 94
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val srcBitmap = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, sourcePathOrUri)
+            val srcBitmap = PhotoImageProcessor.decodeEditableBitmap(context, sourcePathOrUri)
                 ?: return@withContext false
 
             val width = srcBitmap.width
@@ -261,6 +261,52 @@ object StudioImageEngine {
         }
     }
 
+    private fun computeCutoutBitmapFromSource(
+        src: Bitmap,
+        sensitivity: Float = 0.5f
+    ): Bitmap {
+        val w = src.width
+        val h = src.height
+        val cutout = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val borderSamples = listOf(
+            pixels[0], pixels[w - 1], pixels[(h - 1) * w], pixels[w * h - 1],
+            pixels[w / 2], pixels[(h - 1) * w + w / 2],
+            pixels[(h / 2) * w], pixels[(h / 2) * w + w - 1]
+        )
+        val bgR = borderSamples.map { (it shr 16) and 0xFF }.average().toFloat()
+        val bgG = borderSamples.map { (it shr 8) and 0xFF }.average().toFloat()
+        val bgB = borderSamples.map { it and 0xFF }.average().toFloat()
+        val threshold = 42f + (1f - sensitivity) * 48f
+
+        val cx = w / 2f
+        val cy = h / 2f
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val i = y * w + x
+                val p = pixels[i]
+                val dr = ((p shr 16) and 0xFF) - bgR
+                val dg = ((p shr 8) and 0xFF) - bgG
+                val db = (p and 0xFF) - bgB
+                val dist = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+                val nx = (x - cx) / max(1f, cx)
+                val ny = (y - cy) / max(1f, cy)
+                val radial = kotlin.math.sqrt(nx * nx + ny * ny)
+                val alpha = when {
+                    radial > 0.96f && dist < threshold * 1.15f -> 0
+                    dist < threshold * 0.72f -> 0
+                    dist < threshold -> ((dist - threshold * 0.72f) / (threshold * 0.28f) * 255f).toInt().coerceIn(0, 255)
+                    else -> 255
+                }
+                pixels[i] = (alpha shl 24) or (p and 0x00FFFFFF)
+            }
+        }
+        cutout.setPixels(pixels, 0, w, 0, 0, w, h)
+        return cutout
+    }
+
     /**
      * Background Removal (Offline Cutout)
      * Creates an edge-aware transparent PNG cutout of the primary subject.
@@ -272,42 +318,13 @@ object StudioImageEngine {
         sensitivity: Float = 0.5f
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val src = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, sourcePath)
+            val src = PhotoImageProcessor.decodeEditableBitmap(context, sourcePath)
                 ?: return@withContext false
-            val w = src.width
-            val h = src.height
-            val cutout = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val pixels = IntArray(w * h)
-            src.getPixels(pixels, 0, w, 0, 0, w, h)
-
-            // Sample corners as background reference
-            val c1 = pixels[0]
-            val c2 = pixels[w - 1]
-            val c3 = pixels[(h - 1) * w]
-            val c4 = pixels[w * h - 1]
-
-            val bgR = ((c1 shr 16 and 0xFF) + (c2 shr 16 and 0xFF) + (c3 shr 16 and 0xFF) + (c4 shr 16 and 0xFF)) / 4
-            val bgG = ((c1 shr 8 and 0xFF) + (c2 shr 8 and 0xFF) + (c3 shr 8 and 0xFF) + (c4 shr 8 and 0xFF)) / 4
-            val bgB = ((c1 and 0xFF) + (c2 and 0xFF) + (c3 and 0xFF) + (c4 and 0xFF)) / 4
-
-            val threshold = (40 + sensitivity * 65).toInt()
-
-            for (i in pixels.indices) {
-                val p = pixels[i]
-                val r = (p shr 16) and 0xFF
-                val g = (p shr 8) and 0xFF
-                val b = p and 0xFF
-                val dist = abs(r - bgR) + abs(g - bgG) + abs(b - bgB)
-                if (dist < threshold) {
-                    pixels[i] = 0x00000000 // Fully transparent
-                }
-            }
-
-            cutout.setPixels(pixels, 0, w, 0, 0, w, h)
+            val cutout = computeCutoutBitmapFromSource(src, sensitivity)
+            src.recycle()
             FileOutputStream(targetFile).use { out ->
                 cutout.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-            src.recycle()
             cutout.recycle()
             targetFile.exists() && targetFile.length() > 0L
         } catch (_: Exception) {
@@ -326,7 +343,7 @@ object StudioImageEngine {
         maskRects: List<RectF>
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val src = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, sourcePath)
+            val src = PhotoImageProcessor.decodeEditableBitmap(context, sourcePath)
                 ?: return@withContext false
             val w = src.width
             val h = src.height
@@ -373,17 +390,13 @@ object StudioImageEngine {
         style: String = "Studio Gradient"
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val src = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, sourcePath)
+            val src = PhotoImageProcessor.decodeEditableBitmap(context, sourcePath)
                 ?: return@withContext false
             val w = src.width
             val h = src.height
 
-            // 1. Create subject cutout
-            val tempCutoutFile = File(context.cacheDir, "temp_cutout_${System.currentTimeMillis()}.png")
-            val cutoutSuccess = createTransparentCutout(context, sourcePath, tempCutoutFile)
-            val cutoutBitmap = if (cutoutSuccess && tempCutoutFile.exists()) {
-                BitmapFactory.decodeFile(tempCutoutFile.absolutePath)
-            } else null
+            // 1. Create subject cutout directly in memory (avoids cache file round-trip)
+            val cutoutBitmap = computeCutoutBitmapFromSource(src, 0.5f)
 
             // 2. Render background canvas
             val composite = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -476,7 +489,6 @@ object StudioImageEngine {
                 canvas.drawBitmap(src, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG))
             }
 
-            tempCutoutFile.delete()
             src.recycle()
 
             FileOutputStream(targetFile).use { out ->
@@ -527,10 +539,14 @@ object StudioImageEngine {
         scaleFactor: Float = 2.0f
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val src = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, sourcePath)
+            val src = PhotoImageProcessor.decodeEditableBitmap(context, sourcePath, maxDimension = 1800)
                 ?: return@withContext false
-            val newW = (src.width * scaleFactor).toInt().coerceIn(100, 6000)
-            val newH = (src.height * scaleFactor).toInt().coerceIn(100, 6000)
+            val maxDim = 4096f
+            val requestedW = src.width * scaleFactor
+            val requestedH = src.height * scaleFactor
+            val clampScale = min(1f, maxDim / max(requestedW, requestedH))
+            val newW = (requestedW * clampScale).toInt().coerceAtLeast(100)
+            val newH = (requestedH * clampScale).toInt().coerceAtLeast(100)
 
             val scaled = Bitmap.createScaledBitmap(src, newW, newH, true)
             src.recycle()
@@ -585,7 +601,7 @@ object StudioImageEngine {
                 } catch (_: Exception) { null }
                 ?: 1_000_000L
 
-            val src = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, sourcePath)
+            val src = PhotoImageProcessor.decodeEditableBitmap(context, sourcePath, maxDimension = 3072)
                 ?: return@withContext Triple(false, originalSize, 0L)
 
             val scaledBitmap = if (scalePercent < 98) {
@@ -649,6 +665,8 @@ object StudioImageEngine {
             val v = source.getAttribute(tag)
             if (v != null) dest.setAttribute(tag, v)
         }
+        // Pixels were already rotated upright during decodeEditableBitmap; normalize EXIF orientation
+        dest.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
     }
 
     /**
@@ -692,7 +710,7 @@ object StudioImageEngine {
                 if (i >= photoPaths.size) break
                 val rect = rects[i]
                 val path = photoPaths[i]
-                val bmp = PhotoImageProcessor.decodeBitmapFromPathOrUri(context, path) ?: continue
+                val bmp = PhotoImageProcessor.decodeEditableBitmap(context, path, maxDimension = 1400) ?: continue
 
                 // Center crop tile
                 val tileW = rect.width().toInt().coerceAtLeast(10)

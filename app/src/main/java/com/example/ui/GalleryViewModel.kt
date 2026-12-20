@@ -44,7 +44,11 @@ import com.example.ui.theme.GalleryLayoutStyle
 import com.example.ui.theme.ThemeMode
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.example.ui.studio.BatchProgressState
+import com.example.ui.studio.StudioSubScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -94,11 +98,6 @@ class GalleryViewModel(
         prefs.getBoolean("ai_auto_tag_on_import", true)
     )
     val aiAutoTagOnImport: StateFlow<Boolean> = _aiAutoTagOnImport.asStateFlow()
-
-    private val _cloudAiConsentEnabled = MutableStateFlow(
-        prefs.getBoolean("cloud_ai_consent_enabled", false)
-    )
-    val cloudAiConsentEnabled: StateFlow<Boolean> = _cloudAiConsentEnabled.asStateFlow()
 
     private val _faceClusteringEnabled = MutableStateFlow(
         prefs.getBoolean("face_clustering_enabled", true)
@@ -266,6 +265,8 @@ class GalleryViewModel(
     private val _activeHistogram = MutableStateFlow<List<Float>>(emptyList())
     val activeHistogram: StateFlow<List<Float>> = _activeHistogram.asStateFlow()
 
+    val faceIndexingUiState: StateFlow<com.example.face.FaceIndexingUiState> = repository.faceIndexingUiState
+
     val personClusters: StateFlow<List<PersonClusterEntity>> = repository.visiblePersonsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -317,9 +318,10 @@ class GalleryViewModel(
     val smartAlbums: StateFlow<List<AlbumSummary>> = repository.smartAlbumsSummaryFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val memoryCollections: StateFlow<List<MemoryCollection>> = combine(allVisiblePhotos) { (photos) ->
-        MemoryCollectionEngine.buildCollections(photos)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val memoryCollections: StateFlow<List<MemoryCollection>> = allVisiblePhotos
+        .combine(MutableStateFlow(Unit)) { photos, _ ->
+            MemoryCollectionEngine.buildCollections(photos)
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val memories: StateFlow<List<MemoryEntryEntity>> = repository.memoriesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -330,23 +332,53 @@ class GalleryViewModel(
     val creativeProjects: StateFlow<List<CreativeProjectEntity>> = repository.creativeProjectsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _studioSubScreenName = MutableStateFlow("CREATIVE_LAB_HOME")
+    private val _studioSubScreenName = MutableStateFlow(StudioSubScreen.CREATIVE_LAB_HOME.name)
     val studioSubScreenName: StateFlow<String> = _studioSubScreenName.asStateFlow()
+
+    private val _pendingEditorRecipeJson = MutableStateFlow<String?>(null)
+    val pendingEditorRecipeJson: StateFlow<String?> = _pendingEditorRecipeJson.asStateFlow()
+
+    private val _batchProgress = MutableStateFlow(BatchProgressState())
+    val batchProgress: StateFlow<BatchProgressState> = _batchProgress.asStateFlow()
+    private var batchJob: Job? = null
 
     fun setStudioSubScreenName(name: String) {
         _studioSubScreenName.value = name
     }
 
-    val availableTags: StateFlow<List<String>> = combine(allVisiblePhotos) { (photos) ->
-        val extracted = photos.flatMap { it.tagList }.distinct().sorted()
-        listOf("All", "Favorites", "Edited") + extracted.filter {
-            it != "Edited" && it != "Favorites"
+    fun cancelBatchProcessing() {
+        batchJob?.cancel()
+        batchJob = null
+    }
+
+    fun clearBatchProgress() {
+        if (!_batchProgress.value.isRunning) {
+            _batchProgress.value = BatchProgressState()
         }
-    }.flowOn(Dispatchers.Default).stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        listOf("All", "Favorites", "Edited")
-    )
+    }
+
+    val availableTags: StateFlow<List<String>> = allVisiblePhotos
+        .combine(MutableStateFlow(Unit)) { photos, _ ->
+            val seen = HashSet<String>(64)
+            for (photo in photos) {
+                for (tag in photo.tagList) {
+                    if (tag != "Edited" && tag != "Favorites") {
+                        seen.add(tag)
+                    }
+                }
+            }
+            val sorted = seen.sorted()
+            ArrayList<String>(sorted.size + 3).apply {
+                add("All")
+                add("Favorites")
+                add("Edited")
+                addAll(sorted)
+            }
+        }.flowOn(Dispatchers.Default).stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            listOf("All", "Favorites", "Edited")
+        )
 
     val filteredPhotos: StateFlow<List<PhotoEntity>> = combine(
         allVisiblePhotos,
@@ -405,9 +437,35 @@ class GalleryViewModel(
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /**
+     * Off-main-thread relative date grouping ("Today", "Yesterday", "This Week", etc.)
+     * so TimelineScreen never runs O(N) grouping on the UI thread during composition.
+     */
+    val dateGroupedPhotos: StateFlow<Map<String, List<PhotoEntity>>> = combine(
+        filteredPhotos,
+        _filterState
+    ) { photos, filter ->
+        if (!filter.groupByRelativeDate || photos.isEmpty()) {
+            emptyMap()
+        } else {
+            val nowMs = System.currentTimeMillis()
+            val groups = LinkedHashMap<String, MutableList<PhotoEntity>>()
+            for (photo in photos) {
+                val key = photo.relativeDateGroup(nowMs)
+                groups.getOrPut(key) { ArrayList() }.add(photo)
+            }
+            groups
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    private var mediaStoreDebounceJob: Job? = null
     private val mediaStoreObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            syncDeviceGalleryAutomatically(silent = true)
+            mediaStoreDebounceJob?.cancel()
+            mediaStoreDebounceJob = viewModelScope.launch {
+                delay(650L)
+                syncDeviceGalleryAutomatically(silent = true)
+            }
         }
     }
 
@@ -431,6 +489,31 @@ class GalleryViewModel(
             try {
                 repository.ensureSeeded()
                 repository.syncDeviceMediaStorePhotos()
+                repository.runAutomaticFaceIndexing()
+            } catch (_: Throwable) {
+            }
+        }
+        // Automatically upgrade fallback descriptors when a verified SFace ONNX model finishes downloading on Wi-Fi
+        viewModelScope.launch(Dispatchers.IO) {
+            var hadFaceModel = false
+            com.example.ai.FreeModelManager.modelStates.collect { states ->
+                val sfaceReady = (states[com.example.face.FaceEmbeddingEngine.MODEL_SFACE_FP32] is com.example.ai.ModelInstallState.Ready) ||
+                    (states[com.example.face.FaceEmbeddingEngine.MODEL_SFACE_INT8] is com.example.ai.ModelInstallState.Ready)
+                if (sfaceReady && !hadFaceModel) {
+                    hadFaceModel = true
+                    repository.runAutomaticFaceIndexing()
+                }
+            }
+        }
+    }
+
+    private var faceIndexJob: Job? = null
+
+    fun triggerBackgroundFaceIndexing() {
+        if (faceIndexJob?.isActive == true) return
+        faceIndexJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.runAutomaticFaceIndexing()
             } catch (_: Throwable) {
             }
         }
@@ -486,6 +569,9 @@ class GalleryViewModel(
                         }
                     }
                 }
+                if (added > 0) {
+                    triggerBackgroundFaceIndexing()
+                }
             } finally {
                 if (!silent) {
                     _isSyncingDeviceGallery.value = false
@@ -528,23 +614,16 @@ class GalleryViewModel(
         postMessage(if (next) "Rounded thumbnails enabled" else "Square thumbnails enabled")
     }
 
-    fun toggleCloudAiConsent() {
-        val next = !_cloudAiConsentEnabled.value
-        _cloudAiConsentEnabled.value = next
-        prefs.edit().putBoolean("cloud_ai_consent_enabled", next).apply()
-        postMessage(
-            if (next) "Optional Cloud AI features enabled"
-            else "Local-only AI mode active (no cloud uploads)"
-        )
-    }
-
     fun toggleFaceClustering() {
         val next = !_faceClusteringEnabled.value
         _faceClusteringEnabled.value = next
         prefs.edit().putBoolean("face_clustering_enabled", next).apply()
+        if (next) {
+            triggerBackgroundFaceIndexing()
+        }
         postMessage(
-            if (next) "On-device People & Pets grouping enabled"
-            else "People & Pets grouping paused"
+            if (next) "Automatic People grouping enabled"
+            else "Automatic People grouping paused"
         )
     }
 
@@ -830,13 +909,61 @@ class GalleryViewModel(
         scalePercent: Int,
         preserveExif: Boolean
     ) {
-        viewModelScope.launch {
-            val results = repository.compressPhotoBatch(targets, format, quality, scalePercent, preserveExif)
-            if (results.isNotEmpty()) {
-                val totalSavedBytes = targets.sumOf { it.sizeBytes } - results.sumOf { it.sizeBytes }
-                postMessage("Compressed ${results.size} photo(s) into 'Compressed' album! Saved ${com.example.data.formatBytes(totalSavedBytes.coerceAtLeast(0L))}")
-            } else {
-                postMessage("Unable to compress photos")
+        if (targets.isEmpty()) return
+        batchJob?.cancel()
+        batchJob = viewModelScope.launch {
+            _batchProgress.value = BatchProgressState(
+                isRunning = true,
+                modeLabel = "Compress ($format $quality%)",
+                total = targets.size,
+                outputAlbum = "Compressed"
+            )
+            try {
+                val results = repository.compressPhotoBatch(
+                    targets = targets,
+                    format = format,
+                    quality = quality,
+                    scalePercent = scalePercent,
+                    preserveExif = preserveExif,
+                    onProgress = { completed, succeeded, failed ->
+                        _batchProgress.value = _batchProgress.value.copy(
+                            completed = completed,
+                            succeeded = succeeded,
+                            failed = failed
+                        )
+                    }
+                )
+                val failedCount = (targets.size - results.size).coerceAtLeast(0)
+                val totalSavedBytes = (targets.sumOf { it.sizeBytes } - results.sumOf { it.sizeBytes })
+                    .coerceAtLeast(0L)
+                val summary = if (results.isNotEmpty()) {
+                    "Compressed ${results.size} photo(s) into 'Compressed' album (saved ${com.example.data.formatBytes(totalSavedBytes)})."
+                } else {
+                    "No photos could be compressed."
+                }
+                _batchProgress.value = BatchProgressState(
+                    isRunning = false,
+                    isFinished = true,
+                    wasCancelled = false,
+                    modeLabel = "Compress ($format $quality%)",
+                    total = targets.size,
+                    completed = targets.size,
+                    succeeded = results.size,
+                    failed = failedCount,
+                    outputAlbum = "Compressed",
+                    summaryMessage = summary
+                )
+                postMessage(summary)
+            } catch (_: CancellationException) {
+                val current = _batchProgress.value
+                val summary = "Cancelled batch compression (${current.succeeded}/${targets.size} completed)."
+                _batchProgress.value = current.copy(
+                    isRunning = false,
+                    isFinished = true,
+                    wasCancelled = true,
+                    summaryMessage = summary
+                )
+                postMessage(summary)
             }
         }
     }
@@ -936,11 +1063,55 @@ class GalleryViewModel(
         _activeLightboxPhotoId.value = null
         _editingPhoto.value = null
         _preselectedStudioPhotoId.value = photo.id
+        _studioSubScreenName.value = StudioSubScreen.COMBINE_SCREENSHOTS.name
+        _currentTab.value = GalleryTab.STUDIO
+    }
+
+    fun openAiMagicWithPhoto(photo: PhotoEntity) {
+        _activeLightboxPhotoId.value = null
+        _editingPhoto.value = null
+        _preselectedStudioPhotoId.value = photo.id
+        _studioSubScreenName.value = StudioSubScreen.AI_MAGIC.name
+        _currentTab.value = GalleryTab.STUDIO
+    }
+
+    fun openStudioEditorWithPhoto(photo: PhotoEntity, recipeJson: String? = null) {
+        _activeLightboxPhotoId.value = null
+        _editingPhoto.value = null
+        _pendingEditorRecipeJson.value = recipeJson
+        _preselectedStudioPhotoId.value = photo.id
+        _studioSubScreenName.value = StudioSubScreen.PHOTO_EDITOR.name
         _currentTab.value = GalleryTab.STUDIO
     }
 
     fun consumePreselectedStudioPhoto() {
         _preselectedStudioPhotoId.value = null
+    }
+
+    fun consumePendingEditorRecipe() {
+        _pendingEditorRecipeJson.value = null
+    }
+
+    fun sendBitmapToPhotoEditor(bitmap: Bitmap, sourcePhoto: PhotoEntity, toolTitle: String) {
+        viewModelScope.launch {
+            val saved = repository.saveStudioBitmapAndRegisterProject(
+                bitmap = bitmap,
+                title = "${sourcePhoto.title} • $toolTitle",
+                albumName = "Studio AI",
+                filePrefix = "AI_EDIT",
+                projectType = CreativeProjectTypes.AI,
+                toolName = toolTitle,
+                sourcePhotoPath = sourcePhoto.filePath,
+                mimeType = "image/jpeg",
+                quality = 94
+            )
+            if (saved != null) {
+                openStudioEditorWithPhoto(saved.first)
+                postMessage("Opened AI result in Photo Editor")
+            } else {
+                postMessage("Unable to hand off image to Photo Editor")
+            }
+        }
     }
 
     fun combineScreenshots(
@@ -1007,16 +1178,61 @@ class GalleryViewModel(
         rotationDegrees: Int = 0
     ) {
         if (targets.isEmpty()) return
-        viewModelScope.launch {
-            val count = repository.executeBatchStudioAction(
-                targets = targets,
-                mode = mode,
-                presetId = presetId,
-                cropRatio = cropRatio,
-                filterIntensity = filterIntensity,
-                rotationDegrees = rotationDegrees
+        val outputAlbum = when (mode) {
+            com.example.ui.studio.BatchActionMode.BATCH_EDIT,
+            com.example.ui.studio.BatchActionMode.APPLY_FILTER -> "Batch Edits"
+            else -> "Compressed"
+        }
+        batchJob?.cancel()
+        batchJob = viewModelScope.launch {
+            _batchProgress.value = BatchProgressState(
+                isRunning = true,
+                modeLabel = mode.label,
+                total = targets.size,
+                outputAlbum = outputAlbum
             )
-            postMessage("Batch processed $count photo(s) into 'Batch Edits' album!")
+            try {
+                val count = repository.executeBatchStudioAction(
+                    targets = targets,
+                    mode = mode,
+                    presetId = presetId,
+                    cropRatio = cropRatio,
+                    filterIntensity = filterIntensity,
+                    rotationDegrees = rotationDegrees,
+                    onProgress = { completed, succeeded, failed ->
+                        _batchProgress.value = _batchProgress.value.copy(
+                            completed = completed,
+                            succeeded = succeeded,
+                            failed = failed
+                        )
+                    }
+                )
+                val failedCount = (targets.size - count).coerceAtLeast(0)
+                val summary = "Processed $count of ${targets.size} photo(s) into '$outputAlbum' album."
+                _batchProgress.value = BatchProgressState(
+                    isRunning = false,
+                    isFinished = true,
+                    wasCancelled = false,
+                    modeLabel = mode.label,
+                    total = targets.size,
+                    completed = targets.size,
+                    succeeded = count,
+                    failed = failedCount,
+                    outputAlbum = outputAlbum,
+                    summaryMessage = summary
+                )
+                postMessage(summary)
+            } catch (_: CancellationException) {
+                val current = _batchProgress.value
+                val summary = "Cancelled batch job (${current.succeeded}/${targets.size} saved)."
+                _batchProgress.value = current.copy(
+                    isRunning = false,
+                    isFinished = true,
+                    wasCancelled = true,
+                    summaryMessage = summary
+                )
+                postMessage(summary)
+            }
         }
     }
 
@@ -1071,7 +1287,7 @@ class GalleryViewModel(
             moveIntoCategoryAlbums = _aiMoveIntoCategoryAlbums.value
         )
         clearSelection()
-        postMessage("Analyzing ${ids.size} selected photo(s) with Gemini AI...")
+        postMessage("Analyzing ${ids.size} selected photo(s) offline (100% Free AI)...")
     }
 
     fun createFramedPhoto(
@@ -1108,14 +1324,25 @@ class GalleryViewModel(
     fun hidePerson(personId: Long) {
         viewModelScope.launch {
             repository.hidePerson(personId)
-            postMessage("Hid person cluster from People & Pets")
+            postMessage("Hidden from People")
         }
     }
 
     fun mergePersons(sourcePersonId: Long, targetPersonId: Long, targetName: String) {
         viewModelScope.launch {
             repository.mergePersons(sourcePersonId, targetPersonId)
-            postMessage("Merged face cluster into '$targetName'")
+            postMessage("Merged into '$targetName'")
+        }
+    }
+
+    fun removePhotosFromPerson(personId: Long, photoIds: List<Long>) {
+        if (photoIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.removePhotosFromPerson(personId, photoIds)
+            postMessage(
+                if (photoIds.size == 1) "Removed photo from person"
+                else "Removed ${photoIds.size} photos from person"
+            )
         }
     }
 
@@ -1484,10 +1711,11 @@ class GalleryViewModel(
                         photoIds = importedIds,
                         moveIntoCategoryAlbums = _aiMoveIntoCategoryAlbums.value
                     )
-                    postMessage("Imported $count photo${if (count > 1) "s" else ""} • Background AI Tagger started!")
+                    postMessage("Imported $count photo${if (count > 1) "s" else ""}")
                 } else {
                     postMessage("Imported $count photo${if (count > 1) "s" else ""} into $targetAlbum")
                 }
+                triggerBackgroundFaceIndexing()
             } else {
                 postMessage("Could not import selected media")
             }
@@ -1505,10 +1733,9 @@ class GalleryViewModel(
                     photoIds = listOf(photo.id),
                     moveIntoCategoryAlbums = _aiMoveIntoCategoryAlbums.value
                 )
-                postMessage("Saved '${photo.title}' • Background AI Tagger analyzing...")
-            } else {
-                postMessage("Saved '${photo.title}' to $targetAlbum")
             }
+            triggerBackgroundFaceIndexing()
+            postMessage("Saved '${photo.title}' to $targetAlbum")
         }
     }
 
@@ -1525,6 +1752,9 @@ class GalleryViewModel(
     fun loadSampleDemoPhotos() {
         viewModelScope.launch {
             val added = repository.loadSampleDemoPhotos()
+            if (added > 0) {
+                triggerBackgroundFaceIndexing()
+            }
             postMessage(
                 if (added > 0) "Loaded $added sample demo photos"
                 else "Sample demo photos are already loaded"
@@ -1547,7 +1777,7 @@ class GalleryViewModel(
             photoIds = listOf(photo.id),
             moveIntoCategoryAlbums = _aiMoveIntoCategoryAlbums.value
         )
-        postMessage("Analyzing '${photo.title}' with Gemini AI in background...")
+        postMessage("Analyzing '${photo.title}' on-device (100% Free AI)...")
     }
 
     fun cancelAiOrganizerService() {

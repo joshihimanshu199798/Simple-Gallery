@@ -144,6 +144,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.ai.AiModelManagerSheet
 import com.example.data.AlbumSortOption
 import com.example.data.GridDensity
 import com.example.data.PhotoEntity
@@ -195,16 +196,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Hardware-accelerated Coil ImageLoader: Android 10+ MediaStore.loadThumbnail (1-3ms/thumb),
-        // 35% memory cache, 200MB persistent disk cache, bounded IO decoders, hardware RGB_565 bitmaps, zero crossfade lag
-        val decodeDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(6)
+        // Hardware-accelerated Coil ImageLoader: Android 10+ MediaStore.loadThumbnail,
+        // balanced 25% memory cache (no duplicate second LRU cache), 200MB disk cache,
+        // CPU-core-aware bounded decoders so scrolling never starves UI/render threads.
+        val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val decodeDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(cpuCores.coerceIn(2, 4))
+        val fetchDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(cpuCores.coerceIn(3, 5))
         val imageLoader = ImageLoader.Builder(this)
             .components {
                 add(com.example.data.MediaStoreThumbnailFetcher.Factory(this@MainActivity))
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.35)
+                    .maxSizePercent(0.25)
                     .strongReferencesEnabled(true)
                     .weakReferencesEnabled(true)
                     .build()
@@ -215,7 +219,7 @@ class MainActivity : ComponentActivity() {
                     .maxSizeBytes(200L * 1024 * 1024)
                     .build()
             }
-            .fetcherDispatcher(decodeDispatcher)
+            .fetcherDispatcher(fetchDispatcher)
             .decoderDispatcher(decodeDispatcher)
             .allowHardware(true)
             .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
@@ -267,6 +271,28 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.example.data.ThumbnailMemoryCache.trimMemory(level)
+        val memCache = Coil.imageLoader(this).memoryCache
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
+                memCache?.clear()
+            }
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
+                memCache?.trimMemory(level)
+            }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        com.example.data.ThumbnailMemoryCache.clear()
+        Coil.imageLoader(this).memoryCache?.clear()
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
@@ -284,6 +310,10 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
     val allVisiblePhotos by viewModel.allVisiblePhotos.collectAsStateWithLifecycle()
     val filteredPhotos by viewModel.filteredPhotos.collectAsStateWithLifecycle()
+    val dateGroupedPhotos by viewModel.dateGroupedPhotos.collectAsStateWithLifecycle()
+    // Hoisted grid states preserve exact scroll position across tab switches & lightbox open/close
+    val timelineGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val albumsGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val vaultPhotos by viewModel.vaultPhotos.collectAsStateWithLifecycle()
     val trashedPhotos by viewModel.trashedPhotos.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
@@ -297,8 +327,8 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val selectedAccentId by viewModel.selectedAccentId.collectAsStateWithLifecycle()
     val useRoundedThumbnails by viewModel.useRoundedThumbnails.collectAsStateWithLifecycle()
-    val cloudAiConsentEnabled by viewModel.cloudAiConsentEnabled.collectAsStateWithLifecycle()
     val faceClusteringEnabled by viewModel.faceClusteringEnabled.collectAsStateWithLifecycle()
+    val faceIndexingState by viewModel.faceIndexingUiState.collectAsStateWithLifecycle()
     val availableTags by viewModel.availableTags.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectedPhotoIds.collectAsStateWithLifecycle()
     val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
@@ -308,6 +338,8 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val editorInitialTab by viewModel.editorInitialTab.collectAsStateWithLifecycle()
     val isCombiningScreenshots by viewModel.isCombiningScreenshots.collectAsStateWithLifecycle()
     val preselectedStudioPhotoId by viewModel.preselectedStudioPhotoId.collectAsStateWithLifecycle()
+    val batchProgress by viewModel.batchProgress.collectAsStateWithLifecycle()
+    val pendingEditorRecipeJson by viewModel.pendingEditorRecipeJson.collectAsStateWithLifecycle()
     val photoForMemoryComposer by viewModel.photoForMemoryComposer.collectAsStateWithLifecycle()
     val isSlideshowPlaying by viewModel.isSlideshowPlaying.collectAsStateWithLifecycle()
     val slideshowIntervalSec by viewModel.slideshowIntervalSec.collectAsStateWithLifecycle()
@@ -328,6 +360,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
     var showBatchAlbumDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showFreeModelManagerSheet by remember { mutableStateOf(false) }
     var showThemeCatalogDialog by remember { mutableStateOf(false) }
     var isDiaryOpen by remember { mutableStateOf(false) }
     var photosPendingPermanentDelete by remember { mutableStateOf<List<PhotoEntity>>(emptyList()) }
@@ -714,6 +747,9 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             onOpenPersonDetail = { person ->
                 activePersonId = person.id
                 viewModel.closeLightbox()
+            },
+            onOpenAiMagic = { targetPhoto ->
+                viewModel.openAiMagicWithPhoto(targetPhoto)
             }
         )
         return
@@ -856,7 +892,9 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                 }
                             },
                             onOpenSearchOverlay = { isSearchOverlayOpen = true },
-                            onOpenPersonDetail = { person -> activePersonId = person.id }
+                            onOpenPersonDetail = { person -> activePersonId = person.id },
+                            gridState = timelineGridState,
+                            precomputedDateGroups = dateGroupedPhotos
                         )
                     }
                     GalleryTab.ALBUMS -> {
@@ -983,7 +1021,8 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                         }
                                     },
                                     onOpenSearchOverlay = { isSearchOverlayOpen = true },
-                                    onOpenPersonDetail = { person -> activePersonId = person.id }
+                                    onOpenPersonDetail = { person -> activePersonId = person.id },
+                                    precomputedDateGroups = dateGroupedPhotos
                                 )
                             } else {
                                 AlbumsGridScreen(
@@ -1001,7 +1040,8 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                     onOpenGrowthTimeline = { person -> activeGrowthPersonId = person.id },
                                     onOpenPersonDetail = { person -> activePersonId = person.id },
                                     onRenameAlbum = { oldName, newName -> viewModel.renameAlbum(oldName, newName) },
-                                    onDeleteAlbumPreservingPhotos = { name -> viewModel.deleteAlbumPreservingPhotos(name) }
+                                    onDeleteAlbumPreservingPhotos = { name -> viewModel.deleteAlbumPreservingPhotos(name) },
+                                    gridState = albumsGridState
                                 )
                             }
                         }
@@ -1038,8 +1078,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                 faceTags = photoFaceTags,
                                 memories = memories,
                                 milestones = milestones,
-                                faceClusteringEnabled = faceClusteringEnabled,
-                                onToggleFaceClustering = viewModel::toggleFaceClustering,
+                                faceIndexingState = faceIndexingState,
                                 onPhotoClick = { photo -> viewModel.openLightbox(photo) },
                                 onOpenPeopleDirectory = { isPeopleDirectoryOpen = true },
                                 onOpenPerson = { person -> activePersonId = person.id },
@@ -1175,12 +1214,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                 creativeProjects = creativeProjects,
                                 initialSubScreenName = studioSubScreenName,
                                 onSubScreenChanged = viewModel::setStudioSubScreenName,
-                                cloudAiConsentEnabled = cloudAiConsentEnabled,
-                                onSetCloudAiConsent = { enabled ->
-                                    if (enabled != cloudAiConsentEnabled) {
-                                        viewModel.toggleCloudAiConsent()
-                                    }
-                                },
                                 onSaveCreationBitmap = { bmp, title, album, prefix, type, tool, srcPath, recipe, mime ->
                                     viewModel.saveStudioCreationBitmap(
                                         bitmap = bmp,
@@ -1206,7 +1239,13 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                 onRenameCreativeProject = viewModel::renameCreativeProject,
                                 onDuplicateCreativeProject = viewModel::duplicateCreativeProject,
                                 onDeleteCreativeProject = viewModel::deleteCreativeProject,
-                                onOpenSettings = { showSettingsDialog = true }
+                                onOpenSettings = { showSettingsDialog = true },
+                                batchProgress = batchProgress,
+                                onCancelBatch = viewModel::cancelBatchProcessing,
+                                onClearBatchResult = viewModel::clearBatchProgress,
+                                pendingEditorRecipeJson = pendingEditorRecipeJson,
+                                onConsumePendingEditorRecipe = viewModel::consumePendingEditorRecipe,
+                                onSendBitmapToPhotoEditor = viewModel::sendBitmapToPhotoEditor
                             )
                         }
                     }
@@ -1449,7 +1488,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             hideScreenshotsFromMainFeed = filterState.hideScreenshotsFromMainFeed,
             aiAutoTagOnImport = aiAutoTagOnImport,
             aiMoveIntoCategoryAlbums = aiMoveIntoCategoryAlbums,
-            cloudAiConsentEnabled = cloudAiConsentEnabled,
             faceClusteringEnabled = faceClusteringEnabled,
             vaultBiometricEnabled = vaultBiometricEnabled,
             totalPhotosCount = allVisiblePhotos.size,
@@ -1462,7 +1500,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             onToggleRoundedThumbnails = viewModel::toggleRoundedThumbnails,
             onToggleGroupByDate = viewModel::toggleGroupByRelativeDate,
             onToggleHideScreenshots = viewModel::toggleHideScreenshotsFromMainFeed,
-            onToggleCloudAiConsent = viewModel::toggleCloudAiConsent,
+            onOpenFreeAiModels = { showFreeModelManagerSheet = true },
             onToggleAiAutoTagOnImport = viewModel::toggleAiAutoTagOnImport,
             onToggleAiMoveIntoCategoryAlbums = viewModel::toggleAiMoveIntoCategoryAlbums,
             onToggleFaceClustering = viewModel::toggleFaceClustering,
@@ -1471,6 +1509,13 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             onOpenRecycleBin = { viewModel.selectTab(GalleryTab.STUDIO) },
             onClearThumbnailCache = viewModel::clearThumbnailCache,
             onSyncDeviceGallery = { viewModel.syncDeviceGalleryAutomatically(silent = false) }
+        )
+    }
+
+    if (showFreeModelManagerSheet) {
+        AiModelManagerSheet(
+            activeTheme = activeTheme,
+            onDismiss = { showFreeModelManagerSheet = false }
         )
     }
 
@@ -1564,7 +1609,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         )
     }
 
-    // Rich Search Overlay (People & Pets + Quick Filter Chips + Live Matching Grid)
+    // Rich Search Overlay (People + Quick Filter Chips + Live Matching Grid)
     if (isSearchOverlayOpen) {
         RichSearchOverlay(
             initialQuery = filterState.searchQuery,
@@ -1587,7 +1632,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         )
     }
 
-    // People & Pets Directory Overlay
+    // People Directory Overlay
     if (isPeopleDirectoryOpen) {
         PeopleDirectoryScreen(
             personClusters = personClusters,
@@ -1621,6 +1666,10 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             onRenamePerson = viewModel::renamePerson,
             onMergePerson = viewModel::mergePersons,
             onHidePerson = viewModel::hidePerson,
+            onRemovePhotosFromPerson = viewModel::removePhotosFromPerson,
+            onSharePhotos = { photosToShare ->
+                shareSelectedPhotos(context, photosToShare, viewModel::postMessage)
+            },
             onOpenOrSetupGrowthTimeline = {
                 if (currentPerson.hasGrowthTimeline) {
                     activeGrowthPersonId = currentPerson.id

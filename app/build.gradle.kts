@@ -111,7 +111,12 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
-  implementation(libs.firebase.ai)
+  // Replaced cloud Gemini AI with 100% free on-device LiteRT + ONNX Runtime + Vision CV:
+  // implementation(libs.firebase.ai)
+  implementation(libs.litert)
+  // implementation(libs.litert.gpu)
+  implementation(libs.onnxruntime.android)
+  implementation(libs.mlkit.face.detection)
   // Uncomment to use Firestore:
   // implementation(libs.firebase.firestore)
 

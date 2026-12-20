@@ -63,6 +63,7 @@ import com.example.data.PhotoEntity
 import com.example.service.AiOrganizerUiState
 import com.example.ui.studio.AiMagicStudioScreen
 import com.example.ui.studio.BatchActionMode
+import com.example.ui.studio.BatchProgressState
 import com.example.ui.studio.CollageLayoutMode
 import com.example.ui.studio.CombineScreenshotsStudioScreen
 import com.example.ui.studio.CreativeDesignStudioScreen
@@ -175,8 +176,6 @@ fun StudioTabScreen(
     creativeProjects: List<CreativeProjectEntity> = emptyList(),
     initialSubScreenName: String = StudioSubScreen.CREATIVE_LAB_HOME.name,
     onSubScreenChanged: (String) -> Unit = {},
-    cloudAiConsentEnabled: Boolean = false,
-    onSetCloudAiConsent: (Boolean) -> Unit = {},
     onSaveCreationBitmap: (
         bitmap: Bitmap,
         title: String,
@@ -199,6 +198,12 @@ fun StudioTabScreen(
     onDuplicateCreativeProject: (CreativeProjectEntity) -> Unit = {},
     onDeleteCreativeProject: (Long) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    batchProgress: BatchProgressState = BatchProgressState(),
+    onCancelBatch: () -> Unit = {},
+    onClearBatchResult: () -> Unit = {},
+    pendingEditorRecipeJson: String? = null,
+    onConsumePendingEditorRecipe: () -> Unit = {},
+    onSendBitmapToPhotoEditor: ((Bitmap, PhotoEntity, String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -214,26 +219,57 @@ fun StudioTabScreen(
     var showHeroPhotoPicker by remember { mutableStateOf(false) }
     var exifFrameTargetPhoto by remember { mutableStateOf<PhotoEntity?>(null) }
     var showExifFramePhotoPicker by remember { mutableStateOf(false) }
+    var isAiMagicWorkspaceActive by remember { mutableStateOf(false) }
+    var isDesignWorkspaceActive by remember { mutableStateOf(false) }
+    var resumedRecipeRaw by remember(pendingEditorRecipeJson) { mutableStateOf(pendingEditorRecipeJson) }
 
-    LaunchedEffect(preselectedPhotoId) {
-        if (preselectedPhotoId != null) {
-            currentSubScreen = StudioSubScreen.COMBINE_SCREENSHOTS
+    LaunchedEffect(initialSubScreenName) {
+        val parsed = runCatching { StudioSubScreen.valueOf(initialSubScreenName) }.getOrNull()
+        if (parsed != null && parsed != currentSubScreen) {
+            currentSubScreen = parsed
         }
     }
 
-    LaunchedEffect(currentSubScreen) {
+    LaunchedEffect(preselectedPhotoId, photos, initialSubScreenName) {
+        val id = preselectedPhotoId ?: return@LaunchedEffect
+        val matched = photos.firstOrNull { it.id == id }
+        if (matched != null) {
+            activeTargetPhoto = matched
+        }
+        val targetScreen = runCatching { StudioSubScreen.valueOf(initialSubScreenName) }
+            .getOrDefault(StudioSubScreen.CREATIVE_LAB_HOME)
+        when (targetScreen) {
+            StudioSubScreen.AI_MAGIC,
+            StudioSubScreen.PHOTO_EDITOR,
+            StudioSubScreen.CREATE_DESIGN -> {
+                currentSubScreen = targetScreen
+                onConsumePreselectedPhoto()
+            }
+            StudioSubScreen.COMBINE_SCREENSHOTS,
+            StudioSubScreen.CREATIVE_LAB_HOME -> {
+                currentSubScreen = StudioSubScreen.COMBINE_SCREENSHOTS
+            }
+            else -> currentSubScreen = targetScreen
+        }
+    }
+
+    LaunchedEffect(currentSubScreen, isAiMagicWorkspaceActive, isDesignWorkspaceActive) {
         onSubScreenChanged(currentSubScreen.name)
         onWorkspaceActiveChanged(
-            currentSubScreen != StudioSubScreen.CREATIVE_LAB_HOME &&
-                currentSubScreen != StudioSubScreen.AI_MAGIC &&
-                currentSubScreen != StudioSubScreen.CREATE_DESIGN &&
+            (currentSubScreen != StudioSubScreen.CREATIVE_LAB_HOME &&
                 currentSubScreen != StudioSubScreen.MY_CREATIONS &&
-                currentSubScreen != StudioSubScreen.SMART_UTILITIES
+                currentSubScreen != StudioSubScreen.SMART_UTILITIES &&
+                currentSubScreen != StudioSubScreen.AI_MAGIC &&
+                currentSubScreen != StudioSubScreen.CREATE_DESIGN) ||
+                (currentSubScreen == StudioSubScreen.AI_MAGIC && isAiMagicWorkspaceActive) ||
+                (currentSubScreen == StudioSubScreen.CREATE_DESIGN && isDesignWorkspaceActive)
         )
     }
 
     if (currentSubScreen != StudioSubScreen.CREATIVE_LAB_HOME) {
         BackHandler {
+            resumedRecipeRaw = null
+            onConsumePendingEditorRecipe()
             currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
         }
     }
@@ -336,13 +372,16 @@ fun StudioTabScreen(
                         photos = photos,
                         initialPhoto = activeTargetPhoto ?: photos.firstOrNull { !it.isVideo },
                         activeTheme = activeTheme,
-                        cloudAiConsentEnabled = cloudAiConsentEnabled,
-                        onSetCloudAiConsent = onSetCloudAiConsent,
                         onPickFromDevice = onPickCustomPhoto,
                         onSaveCreationBitmap = { bmp, title, album, prefix, type, tool, srcPath, recipe, mime ->
                             onSaveCreationBitmap(bmp, title, album, prefix, type, tool, srcPath, recipe, mime)
                         },
-                        onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
+                        onSendToPhotoEditor = onSendBitmapToPhotoEditor,
+                        onWorkspaceActiveChanged = { isAiMagicWorkspaceActive = it },
+                        onBack = {
+                            isAiMagicWorkspaceActive = false
+                            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                        }
                     )
                 }
 
@@ -352,23 +391,27 @@ fun StudioTabScreen(
                         StudioEditorWorkspace(
                             photo = target,
                             allPhotos = photos,
-                            onSelectPhoto = { chosen -> activeTargetPhoto = chosen },
+                            onSelectPhoto = { chosen ->
+                                resumedRecipeRaw = null
+                                onConsumePendingEditorRecipe()
+                                activeTargetPhoto = chosen
+                            },
                             onPickFromDevice = onPickCustomPhoto,
                             initialTab = activeEditorTab,
-                            onClose = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME },
+                            initialRecipeRaw = resumedRecipeRaw,
+                            onClose = {
+                                resumedRecipeRaw = null
+                                onConsumePendingEditorRecipe()
+                                currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                            },
                             onSaveEdits = { savedPhoto, cropRatio, customCropRect, rot, flipH, flipV, exp, bright, cont, sat, high, shad, temp, tint, vig, gr, fMat, fInt, smooth, saveCopy ->
                                 onAdvancedSaveEdits(
                                     savedPhoto, cropRatio, customCropRect, rot, flipH, flipV,
                                     exp, bright, cont, sat, high, shad, temp, tint, vig, gr,
                                     fMat, fInt, smooth, saveCopy
                                 )
-                                onRecordCreativeProject(
-                                    "${savedPhoto.title} • Edited",
-                                    CreativeProjectTypes.EDIT,
-                                    savedPhoto.filePath,
-                                    savedPhoto.filePath,
-                                    "Photo Editor"
-                                )
+                                resumedRecipeRaw = null
+                                onConsumePendingEditorRecipe()
                                 currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
                             }
                         )
@@ -388,7 +431,11 @@ fun StudioTabScreen(
                         },
                         onPickFromDevice = onPickCustomPhoto,
                         onSaveCreationBitmap = onSaveCreationBitmap,
-                        onBack = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME }
+                        onWorkspaceActiveChanged = { isDesignWorkspaceActive = it },
+                        onBack = {
+                            isDesignWorkspaceActive = false
+                            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                        }
                     )
                 }
 
@@ -398,13 +445,6 @@ fun StudioTabScreen(
                         onClose = { currentSubScreen = StudioSubScreen.CREATE_DESIGN },
                         onExportCollage = { photoPaths, layoutMode, aspectRatio, spacingDp, cornerRadiusDp, backgroundColorHex ->
                             onCreateCollage(photoPaths, layoutMode, aspectRatio, spacingDp, cornerRadiusDp, backgroundColorHex)
-                            onRecordCreativeProject(
-                                "Collage • ${layoutMode.label}",
-                                CreativeProjectTypes.COLLAGE,
-                                photoPaths.firstOrNull().orEmpty(),
-                                photoPaths.firstOrNull().orEmpty(),
-                                layoutMode.label
-                            )
                             currentSubScreen = StudioSubScreen.MY_CREATIONS
                         }
                     )
@@ -414,29 +454,19 @@ fun StudioTabScreen(
                     StudioBatchWorkspace(
                         allPhotos = photos,
                         initialMode = activeBatchMode,
-                        onClose = { currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME },
+                        onClose = {
+                            onClearBatchResult()
+                            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
+                        },
                         onExecuteBatch = { targets, mode, presetId, cropRatio, filterIntensity, rotationDegrees ->
                             onExecuteBatch(targets, mode, presetId, cropRatio, filterIntensity, rotationDegrees)
-                            onRecordCreativeProject(
-                                "Batch • ${targets.size} Photos",
-                                CreativeProjectTypes.BATCH,
-                                targets.firstOrNull()?.filePath.orEmpty(),
-                                targets.firstOrNull()?.filePath.orEmpty(),
-                                mode.label
-                            )
-                            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
                         },
                         onCompressBatch = { targets, format, quality, scalePercent, preserveExif ->
                             onCompressBatch(targets, format, quality, scalePercent, preserveExif)
-                            onRecordCreativeProject(
-                                "Batch $format • ${targets.size} Photos",
-                                CreativeProjectTypes.BATCH,
-                                targets.firstOrNull()?.filePath.orEmpty(),
-                                targets.firstOrNull()?.filePath.orEmpty(),
-                                "Compress $format"
-                            )
-                            currentSubScreen = StudioSubScreen.CREATIVE_LAB_HOME
-                        }
+                        },
+                        batchProgress = batchProgress,
+                        onCancelBatch = onCancelBatch,
+                        onClearBatchResult = onClearBatchResult
                     )
                 }
 
@@ -450,6 +480,24 @@ fun StudioTabScreen(
                             val match = photos.firstOrNull { it.filePath == targetPath || it.filePath == project.sourcePhotoPath }
                             if (match != null) {
                                 onPhotoClick(match)
+                            }
+                        },
+                        onResumeProject = { project ->
+                            val match = photos.firstOrNull {
+                                it.filePath == project.sourcePhotoPath || it.filePath == project.outputPhotoPath
+                            } ?: photos.firstOrNull { !it.isVideo }
+                            if (match != null) {
+                                activeTargetPhoto = match
+                            }
+                            when (project.type) {
+                                CreativeProjectTypes.AI -> currentSubScreen = StudioSubScreen.AI_MAGIC
+                                CreativeProjectTypes.DESIGN -> currentSubScreen = StudioSubScreen.CREATE_DESIGN
+                                CreativeProjectTypes.COLLAGE -> currentSubScreen = StudioSubScreen.COLLAGE_MAKER
+                                CreativeProjectTypes.BATCH -> currentSubScreen = StudioSubScreen.BATCH_STUDIO
+                                else -> {
+                                    resumedRecipeRaw = project.recipeJson.takeIf { it.isNotBlank() }
+                                    currentSubScreen = StudioSubScreen.PHOTO_EDITOR
+                                }
                             }
                         },
                         onRenameProject = onRenameCreativeProject,
@@ -514,13 +562,6 @@ fun StudioTabScreen(
                         onClose = { currentSubScreen = StudioSubScreen.SMART_UTILITIES },
                         onExportRawAsJpeg = { targetPhoto, kelvin, tint, exposure, high, shadow, chroma ->
                             onDevelopRaw(targetPhoto, kelvin, tint, exposure, high, shadow, chroma)
-                            onRecordCreativeProject(
-                                "${targetPhoto.title} • RAW Developed",
-                                CreativeProjectTypes.EDIT,
-                                targetPhoto.filePath,
-                                targetPhoto.filePath,
-                                "RAW Developer"
-                            )
                             currentSubScreen = StudioSubScreen.MY_CREATIONS
                         }
                     )

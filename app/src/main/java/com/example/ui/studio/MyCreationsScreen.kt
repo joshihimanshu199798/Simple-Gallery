@@ -87,6 +87,7 @@ fun MyCreationsScreen(
     photos: List<PhotoEntity>,
     activeTheme: CompleteUiThemeSpec,
     onOpenProjectOutput: (CreativeProjectEntity) -> Unit,
+    onResumeProject: ((CreativeProjectEntity) -> Unit)? = null,
     onRenameProject: (Long, String) -> Unit,
     onDuplicateProject: (CreativeProjectEntity) -> Unit,
     onDeleteProject: (Long) -> Unit,
@@ -99,6 +100,7 @@ fun MyCreationsScreen(
     var activeFilter by remember { mutableStateOf(CreationsFilter.ALL) }
     var renameTarget by remember { mutableStateOf<CreativeProjectEntity?>(null) }
     var compareTarget by remember { mutableStateOf<CreativeProjectEntity?>(null) }
+    var deleteConfirmTarget by remember { mutableStateOf<CreativeProjectEntity?>(null) }
     var customRecipes by remember { mutableStateOf(StudioPreferenceStore.loadUserRecipes(context)) }
     val dateFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
 
@@ -162,7 +164,7 @@ fun MyCreationsScreen(
                     color = if (selected) activeTheme.primaryAccent else activeTheme.surface,
                     border = BorderStroke(1.dp, if (selected) activeTheme.primaryAccent else activeTheme.borderStroke),
                     modifier = Modifier
-                        .height(40.dp)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable { activeFilter = filter }
                 ) {
@@ -322,13 +324,28 @@ fun MyCreationsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedButton(
-                                    onClick = { compareTarget = project },
-                                    shape = RoundedCornerShape(50),
-                                    enabled = project.outputPhotoPath.isNotBlank() && project.sourcePhotoPath.isNotBlank(),
-                                    modifier = Modifier.height(40.dp)
-                                ) {
-                                    Text("Compare", style = MaterialTheme.typography.labelSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (onResumeProject != null && project.sourcePhotoPath.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = { onResumeProject(project) },
+                                            shape = RoundedCornerShape(50),
+                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("my_creations_resume_${project.id}")
+                                        ) {
+                                            Text("Resume", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { compareTarget = project },
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        enabled = project.outputPhotoPath.isNotBlank() && project.sourcePhotoPath.isNotBlank(),
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Text("Compare", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                                 Row {
                                     IconButton(onClick = { renameTarget = project }) {
@@ -340,7 +357,10 @@ fun MyCreationsScreen(
                                     IconButton(onClick = { onShareOutputPath(displayPath) }) {
                                         Icon(Icons.Default.Share, contentDescription = "Share", tint = activeTheme.textPrimary)
                                     }
-                                    IconButton(onClick = { onDeleteProject(project.id) }) {
+                                    IconButton(
+                                        onClick = { deleteConfirmTarget = project },
+                                        modifier = Modifier.testTag("my_creations_delete_${project.id}")
+                                    ) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete", tint = activeTheme.textSecondary)
                                     }
                                 }
@@ -427,6 +447,43 @@ fun MyCreationsScreen(
             confirmButton = {
                 Button(onClick = { compareTarget = null }) {
                     Text("Done")
+                }
+            }
+        )
+    }
+
+    deleteConfirmTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmTarget = null },
+            containerColor = activeTheme.surface,
+            title = {
+                Text(
+                    text = "Delete Creation?",
+                    color = activeTheme.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Remove \"${target.title}\" from your My Creations project list? Saved gallery copies will remain intact.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = activeTheme.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteProject(target.id)
+                        deleteConfirmTarget = null
+                    },
+                    modifier = Modifier.testTag("my_creations_confirm_delete_button")
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmTarget = null }) {
+                    Text("Cancel", color = activeTheme.textSecondary)
                 }
             }
         )

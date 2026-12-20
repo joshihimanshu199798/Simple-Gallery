@@ -223,11 +223,10 @@ fun CombineScreenshotsStudioScreen(
     }
 
     // Overscan prefetching for the 3-column thumbnail grid (cancels out-of-view requests)
-    val displayedPaths = remember(displayedPhotos) { displayedPhotos.map { it.filePath } }
     val headerSpanItemCount = if (selectedPhotos.isNotEmpty()) 5 else 4
     PrefetchGridThumbnails(
         gridState = gridState,
-        photoPaths = displayedPaths,
+        photos = displayedPhotos,
         thumbSizePx = 200,
         headerItemOffset = headerSpanItemCount,
         overscanCount = 18

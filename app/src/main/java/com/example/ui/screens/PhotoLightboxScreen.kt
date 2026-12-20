@@ -126,6 +126,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -409,7 +410,8 @@ fun PhotoLightboxScreen(
     faceTags: List<com.example.data.PhotoFaceTagEntity> = emptyList(),
     personClusters: List<com.example.data.PersonClusterEntity> = emptyList(),
     onStripExifAndShare: (PhotoEntity) -> Unit = onSharePhoto,
-    onOpenPersonDetail: (com.example.data.PersonClusterEntity) -> Unit = {}
+    onOpenPersonDetail: (com.example.data.PersonClusterEntity) -> Unit = {},
+    onOpenAiMagic: ((PhotoEntity) -> Unit)? = null
 ) {
     BackHandler { onClose() }
 
@@ -617,12 +619,45 @@ fun PhotoLightboxScreen(
         )
     }
 
-    // Preload adjacent photos (previous & next) into memory cache so swiping left/right is 0ms instant
+    // Priority rule: pause background face indexing while user views/swipes full-screen photos
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.example.data.ScrollPriorityCoordinator.setViewingFullScreen(true)
+        onDispose {
+            com.example.data.ScrollPriorityCoordinator.setViewingFullScreen(false)
+        }
+    }
+
+    // Preload adjacent photos (previous & next) and cancel obsolete requests immediately on rapid swipes
+    val activePreloadDisposables = remember { LinkedHashMap<String, coil.request.Disposable>() }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            activePreloadDisposables.values.forEach { it.dispose() }
+            activePreloadDisposables.clear()
+        }
+    }
     LaunchedEffect(currentIndex, currentList.size) {
         val loader = Coil.imageLoader(context)
+        val memCache = loader.memoryCache
+        val keepPaths = HashSet<String>(4)
         listOf(currentIndex - 1, currentIndex + 1).forEach { neighborIdx ->
             currentList.getOrNull(neighborIdx)?.let { neighbor ->
-                loader.enqueue(PhotoImageProcessor.buildPreviewRequest(context, neighbor.filePath))
+                if (!neighbor.isVideo && neighbor.filePath.isNotBlank()) {
+                    keepPaths.add(neighbor.filePath)
+                    val previewKey = coil.memory.MemoryCache.Key("preview_1440_${neighbor.filePath}")
+                    if (memCache?.get(previewKey) == null && !activePreloadDisposables.containsKey(neighbor.filePath)) {
+                        activePreloadDisposables[neighbor.filePath] = loader.enqueue(
+                            PhotoImageProcessor.buildPreviewRequest(context, neighbor.filePath, maxDimensionPx = 1440)
+                        )
+                    }
+                }
+            }
+        }
+        val iter = activePreloadDisposables.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            if (entry.key !in keepPaths) {
+                entry.value.dispose()
+                iter.remove()
             }
         }
     }
@@ -642,11 +677,22 @@ fun PhotoLightboxScreen(
         ) {
             Crossfade(
                 targetState = photo,
-                animationSpec = tween(durationMillis = 120),
+                animationSpec = tween(durationMillis = 90),
                 label = "lightbox_photo_crossfade"
             ) { targetPhoto ->
-                val highResRequest = remember(targetPhoto.id, targetPhoto.filePath, targetPhoto.sizeBytes) {
-                    PhotoImageProcessor.buildPreviewRequest(context, targetPhoto.filePath)
+                // Progressive resolution: 1440px instant preview first, upgrade to 2560px only when zoomed in
+                val isDeepZoom = targetPhoto.id == photo.id && targetZoom > 1.8f && targetPhoto.width > 1600
+                val requestedMaxDim = if (isDeepZoom) 2560 else 1440
+                val highResRequest = remember(targetPhoto.id, targetPhoto.filePath, requestedMaxDim) {
+                    val basePreviewKey = if (isDeepZoom) {
+                        coil.memory.MemoryCache.Key("preview_1440_${targetPhoto.filePath}")
+                    } else null
+                    PhotoImageProcessor.buildPreviewRequest(
+                        context = context,
+                        pathOrUri = targetPhoto.filePath,
+                        maxDimensionPx = requestedMaxDim,
+                        placeholderKeyOverride = basePreviewKey
+                    )
                 }
 
                 Box(
@@ -1540,23 +1586,65 @@ fun PhotoLightboxScreen(
                                 ),
                                 color = StudioGold
                             )
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.White.copy(alpha = 0.10f),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { showAllDockRows = !showAllDockRows }
-                                    .testTag("toggle_dock_rows_button")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = if (showAllDockRows) "Compact" else "More Tools",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp
-                                    ),
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
+                                if (onOpenAiMagic != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = StudioGold.copy(alpha = 0.22f),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            StudioGold.copy(alpha = 0.65f)
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { onOpenAiMagic(photo) }
+                                            .testTag("lightbox_ai_magic_button")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = "Open in AI Magic Studio",
+                                                tint = StudioGold,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = "AI Magic",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.White.copy(alpha = 0.10f),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { showAllDockRows = !showAllDockRows }
+                                        .testTag("toggle_dock_rows_button")
+                                ) {
+                                    Text(
+                                        text = if (showAllDockRows) "Compact" else "More Tools",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
 
