@@ -77,23 +77,23 @@ import com.example.ui.studio.CinematicFilterCatalog
 import com.example.ui.studio.FilterCategory
 import com.example.ui.studio.PremiumStudioSlider
 import com.example.ui.studio.StudioFilterItem
-import com.example.ui.theme.LocalCompleteUiTheme
+import com.example.ui.theme.LocalMinimalTheme
 import java.util.Locale
 
 private val CardSurfaceVariant: Color
-    @Composable get() = LocalCompleteUiTheme.current.surfaceVariant
+    @Composable get() = LocalMinimalTheme.current.surfaceVariant
 private val DarkGraphiteBorder: Color
-    @Composable get() = LocalCompleteUiTheme.current.borderStroke
+    @Composable get() = LocalMinimalTheme.current.borderStroke
 private val NeonGreenAccent: Color
-    @Composable get() = LocalCompleteUiTheme.current.primaryAccent
+    @Composable get() = LocalMinimalTheme.current.primaryAccent
 private val OnNeonGreenAccent: Color
-    @Composable get() = LocalCompleteUiTheme.current.onPrimaryAccent
+    @Composable get() = LocalMinimalTheme.current.onPrimaryAccent
 private val NeonGreenDim: Color
-    @Composable get() = LocalCompleteUiTheme.current.primaryAccent.copy(alpha = 0.14f)
+    @Composable get() = LocalMinimalTheme.current.primaryAccent.copy(alpha = 0.14f)
 private val TextWhite: Color
-    @Composable get() = LocalCompleteUiTheme.current.textPrimary
+    @Composable get() = LocalMinimalTheme.current.textPrimary
 private val TextMuted: Color
-    @Composable get() = LocalCompleteUiTheme.current.textSecondary
+    @Composable get() = LocalMinimalTheme.current.textSecondary
 
 /**
  * Steps to the next (+1) or previous (-1) filter in [presets], including `null` (Original) at index -1.

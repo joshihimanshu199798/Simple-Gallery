@@ -44,7 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.LocalCompleteUiTheme
+import com.example.ui.theme.LocalMinimalTheme
 
 enum class StudioSubScreen {
     CREATIVE_LAB_HOME,
@@ -60,6 +60,14 @@ enum class StudioSubScreen {
     COMBINE_SCREENSHOTS,
     PRIVATE_VAULT,
     RECYCLE_BIN
+}
+
+enum class BatchActionMode(val label: String) {
+    COMPRESS("Compress"),
+    RESIZE_50("Resize 50%"),
+    CONVERT_JPEG("Convert to JPEG"),
+    APPLY_FILTER("Apply Filter"),
+    BATCH_EDIT("Batch Edit")
 }
 
 data class BatchProgressState(
@@ -393,7 +401,7 @@ fun PremiumStudioSlider(
     defaultValue: Float? = null,
     testTag: String? = null
 ) {
-    val theme = LocalCompleteUiTheme.current
+    val theme = LocalMinimalTheme.current
     val accentColor = theme.primaryAccent
     val onAccentColor = theme.onPrimaryAccent
     val trackInactiveColor = theme.borderStroke

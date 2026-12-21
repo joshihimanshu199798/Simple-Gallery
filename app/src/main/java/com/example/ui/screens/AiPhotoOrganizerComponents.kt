@@ -61,7 +61,7 @@ import com.example.data.PhotoImageProcessor
 import com.example.service.AI_GALLERY_CATEGORIES
 import com.example.service.AiOrganizerUiState
 import com.example.service.AiPhotoAnalysisResult
-import com.example.ui.theme.CompleteUiThemeSpec
+import com.example.ui.theme.MinimalThemeSpec
 
 /**
  * Compact AI Smart Categories & Background Organizer status bar shown on the main Gallery Timeline.
@@ -71,7 +71,7 @@ fun AiSmartCategoriesStripAndBanner(
     allPhotos: List<PhotoEntity>,
     selectedTag: String,
     aiState: AiOrganizerUiState,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onSelectCategoryTag: (String) -> Unit,
     onStartAiOrganize: () -> Unit,
     onCancelAiOrganize: () -> Unit,
@@ -130,11 +130,11 @@ fun AiSmartCategoriesStripAndBanner(
             val isRunning = aiState is AiOrganizerUiState.Running
             Surface(
                 shape = RoundedCornerShape(50),
-                color = if (isRunning) activeTheme.secondaryAccent else activeTheme.primaryAccent.copy(alpha = 0.14f),
+                color = if (isRunning) activeTheme.primaryAccent else activeTheme.primaryAccent.copy(alpha = 0.14f),
                 modifier = Modifier
                     .border(
                         width = 1.dp,
-                        color = if (isRunning) activeTheme.secondaryAccent else activeTheme.primaryAccent,
+                        color = if (isRunning) activeTheme.primaryAccent else activeTheme.borderStroke,
                         shape = RoundedCornerShape(50)
                     )
                     .clip(RoundedCornerShape(50))
@@ -152,7 +152,7 @@ fun AiSmartCategoriesStripAndBanner(
                         CircularProgressIndicator(
                             modifier = Modifier.size(12.dp),
                             strokeWidth = 2.dp,
-                            color = activeTheme.onSecondaryAccent
+                            color = activeTheme.onPrimaryAccent
                         )
                         Text(
                             text = "STOP AI SCAN",
@@ -160,7 +160,7 @@ fun AiSmartCategoriesStripAndBanner(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 10.sp
                             ),
-                            color = activeTheme.onSecondaryAccent
+                            color = activeTheme.onPrimaryAccent
                         )
                     } else {
                         Icon(
@@ -221,7 +221,7 @@ fun AiSmartCategoriesStripAndBanner(
                         width = 1.dp,
                         color = when (aiState) {
                             is AiOrganizerUiState.Error -> MaterialTheme.colorScheme.error
-                            is AiOrganizerUiState.Completed -> activeTheme.secondaryAccent
+                            is AiOrganizerUiState.Completed -> activeTheme.primaryAccent
                             else -> activeTheme.primaryAccent
                         },
                         shape = RoundedCornerShape(18.dp)
@@ -312,7 +312,7 @@ fun AiSmartCategoriesStripAndBanner(
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
                                     contentDescription = null,
-                                    tint = activeTheme.secondaryAccent,
+                                    tint = activeTheme.primaryAccent,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Column {
@@ -413,7 +413,7 @@ fun AiSmartOrganizerHubSection(
     recentResults: List<AiPhotoAnalysisResult>,
     moveIntoCategoryAlbums: Boolean,
     autoTagOnImport: Boolean,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onStartOrganizeAll: (onlyUntagged: Boolean) -> Unit,
     onAnalyzeSinglePhoto: (PhotoEntity) -> Unit,
     onCancelService: () -> Unit,
@@ -723,12 +723,12 @@ fun AiSmartOrganizerHubSection(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = activeTheme.secondaryAccent.copy(alpha = 0.18f)
+                                    color = activeTheme.surfaceVariant
                                 ) {
                                     Text(
                                         text = result.detectedSceneMood,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                        color = activeTheme.secondaryAccent,
+                                        color = activeTheme.textSecondary,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }

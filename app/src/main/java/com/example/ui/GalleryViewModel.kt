@@ -37,15 +37,12 @@ import com.example.service.AiOrganizerStatusBus
 import com.example.service.AiOrganizerUiState
 import com.example.service.AiPhotoAnalysisResult
 import com.example.service.AiPhotoOrganizerService
-import com.example.ui.theme.AccentPaletteCatalog
-import com.example.ui.theme.AppThemeCatalog
-import com.example.ui.theme.CompleteUiThemeSpec
-import com.example.ui.theme.GalleryLayoutStyle
+import com.example.ui.theme.MinimalTheme
+import com.example.ui.theme.MinimalThemeSpec
 import com.example.ui.theme.ThemeMode
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.example.ui.studio.BatchProgressState
-import com.example.ui.studio.StudioSubScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,8 +60,7 @@ import kotlinx.coroutines.launch
 enum class GalleryTab(val label: String) {
     PICS("Photos"),
     ALBUMS("Albums"),
-    MEMORIES("Memories"),
-    STUDIO("Studio")
+    MEMORIES("Memories")
 }
 
 data class GalleryFilterState(
@@ -110,77 +106,28 @@ class GalleryViewModel(
     val useRoundedThumbnails: StateFlow<Boolean> = _useRoundedThumbnails.asStateFlow()
 
     private val _themeMode = MutableStateFlow(
-        prefs.getString("theme_mode_v5", ThemeMode.DARK.name)
+        (prefs.getString("theme_mode_v6", null)
+            ?: prefs.getString("theme_mode_v5", null))
             ?.let { saved -> ThemeMode.entries.firstOrNull { it.name == saved } }
-            ?: ThemeMode.DARK
+            ?: ThemeMode.SYSTEM
     )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private val _systemInDarkTheme = MutableStateFlow(true)
 
-    private val _selectedAccentId = MutableStateFlow(
-        prefs.getString("selected_accent_id_v5", null)
-    )
-    val selectedAccentId: StateFlow<String?> = _selectedAccentId.asStateFlow()
-
     private val _currentTab = MutableStateFlow(GalleryTab.PICS)
     val currentTab: StateFlow<GalleryTab> = _currentTab.asStateFlow()
 
-    private val _baseTheme = MutableStateFlow(
-        AppThemeCatalog.findById(
-            prefs.getString("active_theme_id_v5", AppThemeCatalog.defaultDarkTheme.id)
-                ?: AppThemeCatalog.defaultDarkTheme.id
-        )
-    )
-
-    private val _layoutStyleOverride = MutableStateFlow(
-        prefs.getString("preferred_layout_style_override", null)?.let { savedName ->
-            GalleryLayoutStyle.entries.firstOrNull { it.name == savedName }
-        }
-    )
-    val layoutStyleOverride: StateFlow<GalleryLayoutStyle?> = _layoutStyleOverride.asStateFlow()
-
-    val activeTheme: StateFlow<CompleteUiThemeSpec> = combine(
-        _baseTheme,
-        _layoutStyleOverride,
+    val activeTheme: StateFlow<MinimalThemeSpec> = combine(
         _themeMode,
-        _systemInDarkTheme,
-        _selectedAccentId
-    ) { base, layoutOverride, mode, systemDark, accentId ->
-        val resolvedBase = when (mode) {
-            ThemeMode.DARK -> if (base.isLight) AppThemeCatalog.defaultDarkTheme else base
-            ThemeMode.LIGHT -> if (!base.isLight) AppThemeCatalog.defaultLightTheme else base
-            ThemeMode.SYSTEM -> if (systemDark) {
-                if (base.isLight) AppThemeCatalog.defaultDarkTheme else base
-            } else {
-                if (!base.isLight) AppThemeCatalog.defaultLightTheme else base
-            }
-        }
-        val swatch = AccentPaletteCatalog.findById(accentId)
-        val accentApplied = if (swatch != null) {
-            resolvedBase.copy(
-                primaryAccent = if (resolvedBase.isLight) swatch.lightAccent else swatch.darkAccent
-            )
-        } else {
-            resolvedBase
-        }
-        if (layoutOverride != null) {
-            accentApplied.copy(layoutStyle = layoutOverride)
-        } else {
-            accentApplied
-        }
+        _systemInDarkTheme
+    ) { mode, systemDark ->
+        MinimalTheme.resolve(mode, systemDark)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
-        _baseTheme.value
+        MinimalTheme.resolve(_themeMode.value, _systemInDarkTheme.value)
     )
-
-    // 0 = All (11), 1 = Light (5), 2 = Dark (6)
-    private val _themeFilterCategory = MutableStateFlow(0)
-    val themeFilterCategory: StateFlow<Int> = _themeFilterCategory.asStateFlow()
-
-    private val _isThemeSwitcherExpanded = MutableStateFlow(false)
-    val isThemeSwitcherExpanded: StateFlow<Boolean> = _isThemeSwitcherExpanded.asStateFlow()
 
     private val _isSearchExpanded = MutableStateFlow(false)
     val isSearchExpanded: StateFlow<Boolean> = _isSearchExpanded.asStateFlow()
@@ -196,9 +143,6 @@ class GalleryViewModel(
 
     private val _isCombiningScreenshots = MutableStateFlow(false)
     val isCombiningScreenshots: StateFlow<Boolean> = _isCombiningScreenshots.asStateFlow()
-
-    private val _preselectedStudioPhotoId = MutableStateFlow<Long?>(null)
-    val preselectedStudioPhotoId: StateFlow<Long?> = _preselectedStudioPhotoId.asStateFlow()
 
     private val _filterState = MutableStateFlow(
         GalleryFilterState(
@@ -345,19 +289,9 @@ class GalleryViewModel(
     val creativeProjects: StateFlow<List<CreativeProjectEntity>> = repository.creativeProjectsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _studioSubScreenName = MutableStateFlow(StudioSubScreen.CREATIVE_LAB_HOME.name)
-    val studioSubScreenName: StateFlow<String> = _studioSubScreenName.asStateFlow()
-
-    private val _pendingEditorRecipeJson = MutableStateFlow<String?>(null)
-    val pendingEditorRecipeJson: StateFlow<String?> = _pendingEditorRecipeJson.asStateFlow()
-
     private val _batchProgress = MutableStateFlow(BatchProgressState())
     val batchProgress: StateFlow<BatchProgressState> = _batchProgress.asStateFlow()
     private var batchJob: Job? = null
-
-    fun setStudioSubScreenName(name: String) {
-        _studioSubScreenName.value = name
-    }
 
     fun cancelBatchProcessing() {
         batchJob?.cancel()
@@ -477,20 +411,28 @@ class GalleryViewModel(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private var mediaStoreDebounceJob: Job? = null
+    private var isMediaObserverRegistered = false
     private val mediaStoreObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
+            onChange(selfChange, null)
+        }
+
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
             mediaStoreDebounceJob?.cancel()
             mediaStoreDebounceJob = viewModelScope.launch {
-                delay(650L)
+                delay(450L)
                 syncDeviceGalleryAutomatically(silent = true)
             }
         }
     }
 
-    init {
-        VaultSecurityManager.initializeAndMigrateIfNeeded(appContext)
-        _hasCustomVaultPin.value = VaultSecurityManager.hasCustomPin(appContext)
+    private fun registerMediaStoreObserver(forceReRegister: Boolean = false) {
+        if (isMediaObserverRegistered && !forceReRegister) return
         try {
+            if (isMediaObserverRegistered) {
+                runCatching { appContext.contentResolver.unregisterContentObserver(mediaStoreObserver) }
+                isMediaObserverRegistered = false
+            }
             appContext.contentResolver.registerContentObserver(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 true,
@@ -501,8 +443,15 @@ class GalleryViewModel(
                 true,
                 mediaStoreObserver
             )
+            isMediaObserverRegistered = true
         } catch (_: Exception) {
         }
+    }
+
+    init {
+        VaultSecurityManager.initializeAndMigrateIfNeeded(appContext)
+        _hasCustomVaultPin.value = VaultSecurityManager.hasCustomPin(appContext)
+        registerMediaStoreObserver()
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 repository.ensureSeeded()
@@ -551,62 +500,94 @@ class GalleryViewModel(
 
     private val _isSyncingDeviceGallery = MutableStateFlow(false)
     val isSyncingDeviceGallery: StateFlow<Boolean> = _isSyncingDeviceGallery.asStateFlow()
-    private var lastSyncTimestamp = 0L
+    private var syncJob: Job? = null
+    @Volatile
+    private var pendingSilentResync = false
+    @Volatile
+    private var pendingForceResync = false
 
     override fun onCleared() {
         super.onCleared()
         try {
-            appContext.contentResolver.unregisterContentObserver(mediaStoreObserver)
+            if (isMediaObserverRegistered) {
+                appContext.contentResolver.unregisterContentObserver(mediaStoreObserver)
+                isMediaObserverRegistered = false
+            }
         } catch (_: Exception) {
         }
     }
 
-    fun syncDeviceGalleryAutomatically(silent: Boolean = true) {
-        val now = System.currentTimeMillis()
-        if (silent && allVisiblePhotos.value.isNotEmpty() && (now - lastSyncTimestamp < 2500L)) {
-            // Debounce rapid repeated silent scans only when photos are already loaded
+    /**
+     * Called when runtime media permission transitions to granted.
+     * Ensures the MediaStore ContentObserver is registered and triggers an immediate forced rescan.
+     */
+    fun onMediaPermissionGranted() {
+        registerMediaStoreObserver(forceReRegister = true)
+        syncDeviceGalleryAutomatically(silent = true, forceRescan = true)
+    }
+
+    /**
+     * Coalesced automatic MediaStore sync.
+     * Never silently drops rapid changes (such as a camera shot or download right after resume);
+     * instead, queues a trailing follow-up pass when a sync is already in flight.
+     */
+    fun syncDeviceGalleryAutomatically(silent: Boolean = true, forceRescan: Boolean = !silent) {
+        if (!silent) {
+            _isSyncingDeviceGallery.value = true
+            _filterState.update {
+                it.copy(
+                    selectedTag = "All",
+                    selectedAlbumName = null,
+                    searchQuery = ""
+                )
+            }
+        }
+
+        if (syncJob?.isActive == true) {
+            pendingSilentResync = true
+            if (forceRescan) pendingForceResync = true
             return
         }
-        lastSyncTimestamp = now
 
-        viewModelScope.launch {
-            if (!silent) {
-                _isSyncingDeviceGallery.value = true
-                _filterState.update {
-                    it.copy(
-                        selectedTag = "All",
-                        selectedAlbumName = null,
-                        searchQuery = ""
-                    )
-                }
-            }
+        syncJob = viewModelScope.launch {
+            var currentSilent = silent
+            var currentForce = forceRescan
             try {
-                val startMs = System.currentTimeMillis()
-                val added = repository.syncDeviceMediaStorePhotos(forceRescan = !silent)
-                if (!silent) {
-                    val elapsedMs = System.currentTimeMillis() - startMs
-                    if (elapsedMs < 450L) {
-                        delay(450L - elapsedMs)
-                    }
-                    if (added > 0) {
-                        postMessage("Synced $added personal photo${if (added > 1) "s" else ""} from device storage")
-                    } else {
-                        val currentTotal = allVisiblePhotos.value.size
-                        if (currentTotal > 0) {
-                            postMessage("Gallery is up to date ($currentTotal photos loaded)")
+                while (true) {
+                    val startMs = System.currentTimeMillis()
+                    val added = repository.syncDeviceMediaStorePhotos(forceRescan = currentForce)
+                    if (!currentSilent) {
+                        val elapsedMs = System.currentTimeMillis() - startMs
+                        if (elapsedMs < 400L) {
+                            delay(400L - elapsedMs)
+                        }
+                        if (added > 0) {
+                            postMessage("Synced $added photo${if (added > 1) "s" else ""} from device storage")
                         } else {
-                            postMessage("No photos found in MediaStore — allow full photo access or select photos from device")
+                            val currentTotal = allVisiblePhotos.value.size
+                            if (currentTotal > 0) {
+                                postMessage("Gallery is up to date ($currentTotal photos)")
+                            } else {
+                                postMessage("No photos found — allow photo access in system settings")
+                            }
                         }
                     }
-                }
-                if (added > 0) {
-                    triggerBackgroundPhotoIntelligence()
-                    triggerBackgroundFaceIndexing()
+                    if (added > 0) {
+                        triggerBackgroundPhotoIntelligence()
+                        triggerBackgroundFaceIndexing()
+                    }
+                    if (pendingSilentResync) {
+                        pendingSilentResync = false
+                        currentForce = pendingForceResync
+                        pendingForceResync = false
+                        currentSilent = true
+                        delay(250L)
+                    } else {
+                        break
+                    }
                 }
             } finally {
-                if (!silent) {
-                    _isSyncingDeviceGallery.value = false
-                }
+                _isSyncingDeviceGallery.value = false
             }
         }
     }
@@ -624,18 +605,8 @@ class GalleryViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
-        prefs.edit().putString("theme_mode_v5", mode.name).apply()
-        postMessage("Theme mode: ${mode.label}")
-    }
-
-    fun setAccentSwatch(swatchId: String?) {
-        _selectedAccentId.value = swatchId
-        prefs.edit().apply {
-            if (swatchId == null) remove("selected_accent_id_v5")
-            else putString("selected_accent_id_v5", swatchId)
-        }.apply()
-        val label = AccentPaletteCatalog.findById(swatchId)?.label ?: "Theme Default"
-        postMessage("Accent color: $label")
+        prefs.edit().putString("theme_mode_v6", mode.name).apply()
+        postMessage("Appearance: ${mode.label}")
     }
 
     fun toggleRoundedThumbnails() {
@@ -671,40 +642,9 @@ class GalleryViewModel(
         }
     }
 
-    fun selectCompleteTheme(theme: CompleteUiThemeSpec) {
-        _baseTheme.value = theme
-        _layoutStyleOverride.value = null
-        val newMode = if (theme.isLight) ThemeMode.LIGHT else ThemeMode.DARK
-        _themeMode.value = newMode
-        _selectedAccentId.value = null
-        prefs.edit()
-            .putString("active_theme_id_v5", theme.id)
-            .putString("theme_mode_v5", newMode.name)
-            .remove("selected_accent_id_v5")
-            .remove("preferred_layout_style_override")
-            .commit()
-        postMessage("Applied UI Theme: ${theme.name}")
-    }
-
     fun toggleLightDarkThemeQuick() {
         val next = if (activeTheme.value.isLight) ThemeMode.DARK else ThemeMode.LIGHT
         setThemeMode(next)
-    }
-
-    fun cycleLayoutStyleOverride() {
-        val styles = GalleryLayoutStyle.entries
-        val currentStyle = activeTheme.value.layoutStyle
-        val nextIdx = (styles.indexOf(currentStyle) + 1) % styles.size
-        val nextStyle = styles[nextIdx]
-        _layoutStyleOverride.value = nextStyle
-        prefs.edit().putString("preferred_layout_style_override", nextStyle.name).commit()
-        postMessage("Switched Gallery Layout: ${nextStyle.displayName}")
-    }
-
-    fun setLayoutStyleOverride(style: GalleryLayoutStyle) {
-        _layoutStyleOverride.value = style
-        prefs.edit().putString("preferred_layout_style_override", style.name).commit()
-        postMessage("Layout Style: ${style.displayName}")
     }
 
     fun setGridDensity(density: GridDensity) {
@@ -767,14 +707,6 @@ class GalleryViewModel(
                 postMessage("Photo Grid: ${nextDensity.label}")
             }
         }
-    }
-
-    fun setThemeFilterCategory(categoryIndex: Int) {
-        _themeFilterCategory.value = categoryIndex.coerceIn(0, 2)
-    }
-
-    fun toggleThemeSwitcherExpanded() {
-        _isThemeSwitcherExpanded.update { !it }
     }
 
     fun toggleSearchExpanded() {
@@ -1090,38 +1022,7 @@ class GalleryViewModel(
         }
     }
 
-    fun openCombineWithPhoto(photo: PhotoEntity) {
-        _activeLightboxPhotoId.value = null
-        _editingPhoto.value = null
-        _preselectedStudioPhotoId.value = photo.id
-        _studioSubScreenName.value = StudioSubScreen.COMBINE_SCREENSHOTS.name
-        _currentTab.value = GalleryTab.STUDIO
-    }
 
-    fun openAiMagicWithPhoto(photo: PhotoEntity) {
-        _activeLightboxPhotoId.value = null
-        _editingPhoto.value = null
-        _preselectedStudioPhotoId.value = photo.id
-        _studioSubScreenName.value = StudioSubScreen.AI_MAGIC.name
-        _currentTab.value = GalleryTab.STUDIO
-    }
-
-    fun openStudioEditorWithPhoto(photo: PhotoEntity, recipeJson: String? = null) {
-        _activeLightboxPhotoId.value = null
-        _editingPhoto.value = null
-        _pendingEditorRecipeJson.value = recipeJson
-        _preselectedStudioPhotoId.value = photo.id
-        _studioSubScreenName.value = StudioSubScreen.PHOTO_EDITOR.name
-        _currentTab.value = GalleryTab.STUDIO
-    }
-
-    fun consumePreselectedStudioPhoto() {
-        _preselectedStudioPhotoId.value = null
-    }
-
-    fun consumePendingEditorRecipe() {
-        _pendingEditorRecipeJson.value = null
-    }
 
     fun sendBitmapToPhotoEditor(bitmap: Bitmap, sourcePhoto: PhotoEntity, toolTitle: String) {
         viewModelScope.launch {
@@ -1137,7 +1038,7 @@ class GalleryViewModel(
                 quality = 94
             )
             if (saved != null) {
-                openStudioEditorWithPhoto(saved.first)
+                openPhotoEditor(saved.first)
                 postMessage("Opened AI result in Photo Editor")
             } else {
                 postMessage("Unable to hand off image to Photo Editor")
@@ -1584,7 +1485,7 @@ class GalleryViewModel(
     fun openMemoryComposerWithPhoto(photo: PhotoEntity) {
         _photoForMemoryComposer.value = photo
         _activeLightboxPhotoId.value = null
-        _currentTab.value = GalleryTab.STUDIO
+        _currentTab.value = GalleryTab.MEMORIES
     }
 
     fun consumePhotoForMemoryComposer() {

@@ -75,7 +75,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.PhotoEntity
 import com.example.data.PhotoImageProcessor
-import com.example.ui.theme.CompleteUiThemeSpec
+import com.example.ui.theme.MinimalThemeSpec
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -94,7 +94,7 @@ private data class TriageHistoryEntry(
 @Composable
 fun QuickCleanTriageOverlay(
     photos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onFavoritePhoto: (PhotoEntity) -> Unit,
     onTrashPhoto: (PhotoEntity) -> Unit,
     onRestoreTrashPhoto: (PhotoEntity) -> Unit,

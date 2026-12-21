@@ -97,8 +97,8 @@ import com.example.data.PhotoImageProcessor
 import com.example.data.formatBytes
 import com.example.service.AiOrganizerUiState
 import com.example.service.AiPhotoAnalysisResult
-import com.example.ui.theme.CompleteUiThemeSpec
-import com.example.ui.theme.LocalCompleteUiTheme
+import com.example.ui.theme.MinimalThemeSpec
+import com.example.ui.theme.LocalMinimalTheme
 import java.io.File
 import kotlin.math.abs
 
@@ -144,7 +144,7 @@ fun ToolsHubScreen(
     onBatchFavorite: (List<Long>) -> Unit = {},
     onBatchVault: (List<Long>) -> Unit = {}
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     // 0 = Studio Launchpad, 1 = AI Smart Organizer, 2 = Storage & Duplicate Analyzer, 3 = Private Vault, 4 = Recycle Bin
     var selectedSection by remember { mutableIntStateOf(0) }
 
@@ -394,7 +394,7 @@ fun ToolsHubScreen(
 private fun StudioLaunchpadContent(
     allPhotos: List<PhotoEntity>,
     vaultPhotos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     selectedPhotoIds: Set<Long>,
     onToggleSelectPhoto: (Long) -> Unit,
     onSelectAllPhotos: () -> Unit,
@@ -446,7 +446,7 @@ private fun StudioLaunchpadContent(
                             Brush.horizontalGradient(
                                 colors = listOf(
                                     activeTheme.primaryAccent.copy(alpha = 0.10f),
-                                    activeTheme.secondaryAccent.copy(alpha = 0.06f)
+                                    activeTheme.surfaceVariant.copy(alpha = 0.6f)
                                 )
                             )
                         )
@@ -478,7 +478,7 @@ private fun StudioLaunchpadContent(
 
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = activeTheme.secondaryAccent,
+                            color = activeTheme.primaryAccent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .clickable { onSwitchToStorage() }
@@ -488,7 +488,7 @@ private fun StudioLaunchpadContent(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.ExtraBold
                                 ),
-                                color = activeTheme.onSecondaryAccent,
+                                color = activeTheme.onPrimaryAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
@@ -556,7 +556,7 @@ private fun StudioLaunchpadContent(
                     title = "Watermark & Date Stamp",
                     subtitle = "Stamp custom signature & date onto prints",
                     icon = Icons.Default.BrandingWatermark,
-                    accentColor = activeTheme.secondaryAccent,
+                    accentColor = activeTheme.textPrimary,
                     activeTheme = activeTheme,
                     modifier = Modifier
                         .weight(1f)
@@ -576,7 +576,7 @@ private fun StudioLaunchpadContent(
                     title = "Compare Shots",
                     subtitle = "Split-curtain wipe & side-by-side detail comparison",
                     icon = Icons.Default.Compare,
-                    accentColor = activeTheme.tertiaryAccent,
+                    accentColor = activeTheme.textSecondary,
                     activeTheme = activeTheme,
                     modifier = Modifier
                         .weight(1f)
@@ -772,7 +772,7 @@ private fun StudioLaunchpadContent(
                     title = "UI Theme Engine",
                     subtitle = "Active: ${activeTheme.name} (${activeTheme.modeLabel})",
                     icon = Icons.Default.Palette,
-                    accentColor = activeTheme.secondaryAccent,
+                    accentColor = activeTheme.textPrimary,
                     activeTheme = activeTheme,
                     modifier = Modifier
                         .weight(1f)
@@ -783,7 +783,7 @@ private fun StudioLaunchpadContent(
                     title = "Photo Grid Columns",
                     subtitle = "Cycle 1 Col • 2 Cols • 3 Cols • 4 Cols in Home tab",
                     icon = Icons.Default.GridView,
-                    accentColor = activeTheme.tertiaryAccent,
+                    accentColor = activeTheme.textSecondary,
                     activeTheme = activeTheme,
                     modifier = Modifier
                         .weight(1f)
@@ -814,7 +814,7 @@ private fun StudioLaunchpadContent(
                     title = "Private PIN Vault",
                     subtitle = "Lock confidential media behind a 4-digit PIN",
                     icon = Icons.Default.Lock,
-                    accentColor = activeTheme.secondaryAccent,
+                    accentColor = activeTheme.textPrimary,
                     activeTheme = activeTheme,
                     modifier = Modifier
                         .weight(1f)
@@ -830,7 +830,7 @@ private fun StudioLaunchpadContent(
 private fun StudioMetricBadge(
     label: String,
     value: String,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -864,7 +864,7 @@ private fun StorageAndDuplicateAnalyzerSection(
     allPhotos: List<PhotoEntity>,
     vaultPhotos: List<PhotoEntity>,
     trashedPhotos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onOpenLightbox: (PhotoEntity) -> Unit,
     onOpenCompare: () -> Unit,
     onMoveToTrash: (PhotoEntity) -> Unit
@@ -1085,7 +1085,7 @@ private fun StudioToolFeatureCard(
     subtitle: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     accentColor: Color,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1139,7 +1139,7 @@ fun BentoCollageMakerSheet(
     onDismiss: () -> Unit,
     onCreateCollage: (photoPaths: List<String>, title: String, layoutMode: Int, bgHex: String) -> Unit
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     if (photos.isEmpty()) {
         onDismiss()
         return
@@ -1320,7 +1320,7 @@ fun WatermarkStudioSheet(
     onDismiss: () -> Unit,
     onCreateWatermarkedPhoto: (photo: PhotoEntity, watermarkText: String, includeDateAndExif: Boolean) -> Unit
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     if (photos.isEmpty()) {
         onDismiss()
         return
@@ -1495,7 +1495,7 @@ fun PhotoCompareBottomSheet(
     onDismiss: () -> Unit,
     onOpenInEditor: (PhotoEntity) -> Unit
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     if (photos.isEmpty()) {
         onDismiss()
         return

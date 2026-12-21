@@ -499,9 +499,100 @@ class MediaStoreImageRepository(
         } else null
     )
 
+    /**
+     * Queries only the `_ID` column from `MediaStore.Images.Media.EXTERNAL_CONTENT_URI`.
+     * Returns null if permission is missing or query failed so callers never mistake errors for deletions.
+     */
+    suspend fun queryAllExternalImageIds(): Set<Long>? = withContext(ioDispatcher) {
+        if (!hasFullMediaReadPermission(appContext)) return@withContext null
+        try {
+            val ids = HashSet<Long>(512)
+            contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media._ID),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndex(MediaStore.Images.Media._ID)
+                if (idCol < 0) return@withContext null
+                while (cursor.moveToNext()) {
+                    if (!cursor.isNull(idCol)) {
+                        ids.add(cursor.getLong(idCol))
+                    }
+                }
+            } ?: return@withContext null
+            ids
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Queries only the `_ID` column from `MediaStore.Video.Media.EXTERNAL_CONTENT_URI`.
+     * Returns null if permission is missing or query failed so callers never mistake errors for deletions.
+     */
+    suspend fun queryAllExternalVideoIds(): Set<Long>? = withContext(ioDispatcher) {
+        if (!hasFullMediaReadPermission(appContext)) return@withContext null
+        try {
+            val ids = HashSet<Long>(128)
+            contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Video.Media._ID),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndex(MediaStore.Video.Media._ID)
+                if (idCol < 0) return@withContext null
+                while (cursor.moveToNext()) {
+                    if (!cursor.isNull(idCol)) {
+                        ids.add(cursor.getLong(idCol))
+                    }
+                }
+            } ?: return@withContext null
+            ids
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "simple_gallery_prefs"
         private const val KEY_DELETED_LOCAL_PATHS = "deleted_local_photo_paths"
+
+        fun hasFullMediaReadPermission(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else {
+                context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        }
+
+        fun hasMediaReadPermission(context: Context): Boolean {
+            if (hasFullMediaReadPermission(context)) return true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    return true
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
 
         internal fun normalizeTimestampMillis(
             primary: Long,

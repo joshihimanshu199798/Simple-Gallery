@@ -112,21 +112,28 @@ object PhotoImageProcessor {
         }
     }
 
-    fun thumbnailMemoryCacheKey(pathOrUri: String, sizePx: Int = 220): coil.memory.MemoryCache.Key {
+    fun thumbnailMemoryCacheKey(
+        pathOrUri: String,
+        sizePx: Int = 220,
+        cacheVersion: String = ""
+    ): coil.memory.MemoryCache.Key {
         val tier = if (sizePx <= 180) 160 else 220
-        return coil.memory.MemoryCache.Key("thumb_${tier}_$pathOrUri")
+        val suffix = if (cacheVersion.isNotBlank()) "_$cacheVersion" else ""
+        return coil.memory.MemoryCache.Key("thumb_${tier}_$pathOrUri$suffix")
     }
 
     fun buildThumbnailRequest(
         context: Context,
         pathOrUri: String,
         widthPx: Int = 220,
-        heightPx: Int = 220
+        heightPx: Int = 220,
+        cacheVersion: String = ""
     ): coil.request.ImageRequest {
         val maxSide = maxOf(widthPx, heightPx)
         val tier = if (maxSide <= 180) 160 else 220
         val model = resolveCoilModel(pathOrUri)
-        val cacheKey = "thumb_${tier}_$pathOrUri"
+        val suffix = if (cacheVersion.isNotBlank()) "_$cacheVersion" else ""
+        val cacheKey = "thumb_${tier}_$pathOrUri$suffix"
         return coil.request.ImageRequest.Builder(context)
             .data(model)
             .size(tier, tier)
@@ -146,18 +153,24 @@ object PhotoImageProcessor {
         context: Context,
         pathOrUri: String,
         maxDimensionPx: Int = 1440,
-        placeholderKeyOverride: coil.memory.MemoryCache.Key? = null
+        placeholderKeyOverride: coil.memory.MemoryCache.Key? = null,
+        cacheVersion: String = ""
     ): coil.request.ImageRequest {
         val model = resolveCoilModel(pathOrUri)
         val memCache = coil.Coil.imageLoader(context).memoryCache
-        val thumbKey220 = coil.memory.MemoryCache.Key("thumb_220_$pathOrUri")
-        val thumbKey160 = coil.memory.MemoryCache.Key("thumb_160_$pathOrUri")
+        val suffix = if (cacheVersion.isNotBlank()) "_$cacheVersion" else ""
+        val thumbKey220Versioned = coil.memory.MemoryCache.Key("thumb_220_$pathOrUri$suffix")
+        val thumbKey160Versioned = coil.memory.MemoryCache.Key("thumb_160_$pathOrUri$suffix")
+        val thumbKey220Base = coil.memory.MemoryCache.Key("thumb_220_$pathOrUri")
+        val thumbKey160Base = coil.memory.MemoryCache.Key("thumb_160_$pathOrUri")
         val resolvedPlaceholder = placeholderKeyOverride ?: when {
-            memCache?.get(thumbKey220) != null -> thumbKey220
-            memCache?.get(thumbKey160) != null -> thumbKey160
-            else -> thumbKey220
+            memCache?.get(thumbKey220Versioned) != null -> thumbKey220Versioned
+            memCache?.get(thumbKey160Versioned) != null -> thumbKey160Versioned
+            memCache?.get(thumbKey220Base) != null -> thumbKey220Base
+            memCache?.get(thumbKey160Base) != null -> thumbKey160Base
+            else -> thumbKey220Versioned
         }
-        val previewKey = "preview_${maxDimensionPx}_$pathOrUri"
+        val previewKey = "preview_${maxDimensionPx}_$pathOrUri$suffix"
         return coil.request.ImageRequest.Builder(context)
             .data(model)
             .placeholderMemoryCacheKey(resolvedPlaceholder)

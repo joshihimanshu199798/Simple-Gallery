@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,10 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -39,7 +37,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,25 +61,23 @@ import com.example.data.PhotoEntity
 import com.example.data.PhotoFaceTagEntity
 import com.example.data.PhotoImageProcessor
 import com.example.face.FaceIndexingUiState
-import com.example.ui.components.AuroraAmbientHeroGradient
-import com.example.ui.components.AuroraDefaults
-import com.example.ui.components.AuroraEmptyState
-import com.example.ui.theme.CompleteUiThemeSpec
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import com.example.ui.components.MinimalDefaults
+import com.example.ui.components.MinimalDivider
+import com.example.ui.components.MinimalEmptyState
+import com.example.ui.components.minimalPhotoScrim
+import com.example.ui.theme.MinimalThemeSpec
 
 /**
- * Simplified, Google Photos-inspired Memories tab.
+ * Minimal chronological storytelling Memories tab.
  * Contains ONLY the four essential sections:
- * 1. On This Day
- * 2. Curated Memories
- * 3. People (human faces only, automatically indexed in background)
- * 4. Keepsake Diary
+ * 1. On This Day (featured photo + subtle timeline dot/date)
+ * 2. Curated Memories (compact highlight thumbnails)
+ * 3. People (human faces only, automatic background discovery)
+ * 4. Keepsake Diary (clean hairline row)
  */
 @Composable
 fun MemoriesTabScreen(
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     collections: List<MemoryCollection>,
     allPhotos: List<PhotoEntity>,
     persons: List<PersonClusterEntity>,
@@ -122,47 +121,59 @@ fun MemoriesTabScreen(
             .background(activeTheme.background)
             .testTag("memories_tab_screen"),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
+            start = MinimalDefaults.HorizontalPadding,
+            end = MinimalDefaults.HorizontalPadding,
             top = 12.dp,
-            bottom = 128.dp
+            bottom = 96.dp
         ),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // Minimal Header
-        item {
+        item(key = "memories_header", contentType = "header") {
             Text(
                 text = "Memories",
                 style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = activeTheme.textPrimary
             )
         }
 
-        // 1. On This Day
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "On This Day",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = activeTheme.textPrimary
-                )
+        // 1. On This Day — featured borderless photography with subtle timeline indicator
+        item(key = "memories_on_this_day", contentType = "hero") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(activeTheme.textPrimary)
+                    )
+                    Text(
+                        text = onThisDayCollection?.kind?.label ?: "On This Day",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = activeTheme.textSecondary
+                    )
+                }
 
                 if (onThisDayCollection != null) {
                     val heroModel = remember(onThisDayCollection.coverPhotoPath) {
                         PhotoImageProcessor.buildThumbnailRequest(
                             context,
                             onThisDayCollection.coverPhotoPath,
-                            720,
-                            720
+                            960,
+                            960
                         )
                     }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(256.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .aspectRatio(4f / 3f)
+                            .clip(RoundedCornerShape(MinimalDefaults.MediaCorner))
+                            .background(activeTheme.placeholder)
                             .clickable { selectedCollection = onThisDayCollection }
                             .testTag("memory_hero_card")
                     ) {
@@ -175,71 +186,50 @@ fun MemoriesTabScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(AuroraAmbientHeroGradient(activeTheme))
+                                .background(minimalPhotoScrim())
                         )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = activeTheme.primaryAccent,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(16.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = null,
-                                    tint = activeTheme.onPrimaryAccent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = onThisDayCollection.kind.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = activeTheme.onPrimaryAccent,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(20.dp)
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = onThisDayCollection.title,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                                 color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = onThisDayCollection.subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.86f)
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 } else {
-                    AuroraEmptyState(
+                    MinimalEmptyState(
                         icon = Icons.Default.CalendarMonth,
                         title = "No Memories Yet",
-                        subtitle = "Highlights from your photo library will appear here automatically.",
-                        activeTheme = activeTheme
+                        subtitle = "Highlights from your library will appear here automatically.",
+                        theme = activeTheme
                     )
                 }
             }
         }
 
-        // 2. Curated Memories
+        // 2. Curated Memories — compact borderless thumbnails with calm typography below
         if (curatedCollections.isNotEmpty()) {
-            item {
+            item(key = "memories_curated", contentType = "carousel") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MinimalDivider(activeTheme)
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Curated Memories",
+                        text = "Highlights",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = activeTheme.textPrimary
@@ -248,64 +238,50 @@ fun MemoriesTabScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.testTag("curated_memories_row")
                     ) {
-                        items(curatedCollections, key = { it.id }) { collection ->
+                        items(
+                            items = curatedCollections,
+                            key = { it.id },
+                            contentType = { "memory_highlight" }
+                        ) { collection ->
                             val thumb = remember(collection.coverPhotoPath) {
                                 PhotoImageProcessor.buildThumbnailRequest(
                                     context,
                                     collection.coverPhotoPath,
-                                    380,
-                                    380
+                                    400,
+                                    400
                                 )
                             }
-                            Surface(
-                                shape = RoundedCornerShape(AuroraDefaults.AlbumCorner),
-                                color = activeTheme.surfaceVariant,
+                            Column(
                                 modifier = Modifier
-                                    .width(164.dp)
-                                    .height(206.dp)
-                                    .clip(RoundedCornerShape(AuroraDefaults.AlbumCorner))
-                                    .border(
-                                        0.8.dp,
-                                        activeTheme.borderStroke.copy(alpha = 0.6f),
-                                        RoundedCornerShape(AuroraDefaults.AlbumCorner)
-                                    )
+                                    .width(156.dp)
                                     .clickable { selectedCollection = collection }
-                                    .testTag("memory_card_${collection.id}")
+                                    .testTag("memory_card_${collection.id}"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    AsyncImage(
-                                        model = thumb,
-                                        contentDescription = collection.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(AuroraAmbientHeroGradient(activeTheme))
-                                    )
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = collection.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${collection.photos.size} photos",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.8f),
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
+                                AsyncImage(
+                                    model = thumb,
+                                    contentDescription = collection.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(176.dp)
+                                        .clip(RoundedCornerShape(MinimalDefaults.SmallCorner))
+                                        .background(activeTheme.placeholder)
+                                )
+                                Text(
+                                    text = collection.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = activeTheme.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${collection.photos.size} photos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = activeTheme.textSecondary,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -313,14 +289,16 @@ fun MemoriesTabScreen(
             }
         }
 
-        // 3. People (automatic background discovery, no Pets, no controls or toggles)
-        item {
+        // 3. People (automatic background discovery, no Pets, no controls)
+        item(key = "memories_people", contentType = "people") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("memories_people_section"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                MinimalDivider(activeTheme)
+                Spacer(modifier = Modifier.height(2.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -336,17 +314,16 @@ fun MemoriesTabScreen(
                         Text(
                             text = "See all",
                             style = MaterialTheme.typography.labelLarge,
-                            color = activeTheme.primaryAccent,
+                            color = activeTheme.textSecondary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable { onOpenPeopleDirectory() }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                                 .testTag("memories_people_see_all")
                         )
                     }
                 }
 
-                // Subtle progress indicator shown only during initial background scanning
                 AnimatedVisibility(
                     visible = faceIndexingState.isScanning && faceIndexingState.isInitialScan,
                     enter = fadeIn(),
@@ -354,11 +331,11 @@ fun MemoriesTabScreen(
                 ) {
                     LinearProgressIndicator(
                         progress = { faceIndexingState.progress },
-                        color = activeTheme.primaryAccent,
+                        color = activeTheme.textPrimary,
                         trackColor = activeTheme.surfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(2.dp)
+                            .height(1.5.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .testTag("people_initial_scan_indicator")
                     )
@@ -371,16 +348,19 @@ fun MemoriesTabScreen(
                         } else {
                             "People from your photos will appear here automatically."
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = activeTheme.textSecondary,
-                        modifier = Modifier.padding(vertical = 4.dp)
+                        style = MaterialTheme.typography.bodySmall,
+                        color = activeTheme.textSecondary
                     )
                 } else {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.testTag("memories_people_row")
                     ) {
-                        items(visiblePeople, key = { it.id }) { person ->
+                        items(
+                            items = visiblePeople,
+                            key = { it.id },
+                            contentType = { "person_avatar" }
+                        ) { person ->
                             val avatar = remember(person.avatarPhotoPath) {
                                 PhotoImageProcessor.buildThumbnailRequest(
                                     context,
@@ -395,10 +375,10 @@ fun MemoriesTabScreen(
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .width(76.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .width(70.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable { onOpenPerson(person) }
-                                    .padding(vertical = 4.dp)
+                                    .padding(vertical = 2.dp)
                                     .testTag("memory_person_item_${person.id}")
                             ) {
                                 AsyncImage(
@@ -406,14 +386,9 @@ fun MemoriesTabScreen(
                                     contentDescription = person.name.ifBlank { "Person" },
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(68.dp)
+                                        .size(62.dp)
                                         .clip(CircleShape)
-                                        .background(activeTheme.surfaceVariant)
-                                        .border(
-                                            1.5.dp,
-                                            activeTheme.borderStroke.copy(alpha = 0.7f),
-                                            CircleShape
-                                        )
+                                        .background(activeTheme.placeholder)
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 if (person.name.isNotBlank()) {
@@ -438,72 +413,52 @@ fun MemoriesTabScreen(
             }
         }
 
-        // 4. Keepsake Diary
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Keepsake Diary",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = activeTheme.textPrimary
-                )
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = activeTheme.surface,
+        // 4. Keepsake Diary — restrained minimal row with hairline separator
+        item(key = "memories_diary", contentType = "diary_row") {
+            Column {
+                MinimalDivider(activeTheme)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(20.dp))
                         .clickable(onClick = onOpenDiary)
-                        .testTag("open_memories_diary_card")
+                        .padding(vertical = 16.dp)
+                        .testTag("open_memories_diary_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = activeTheme.primaryAccent.copy(alpha = 0.14f),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.MenuBook,
-                                        contentDescription = null,
-                                        tint = activeTheme.primaryAccent,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = "Keepsake Diary",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = activeTheme.textPrimary
-                                )
-                                Text(
-                                    text = "${memories.size} entries",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = activeTheme.textSecondary
-                                )
-                            }
-                        }
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Open Keepsake Diary",
-                            tint = activeTheme.textSecondary
+                            imageVector = Icons.Default.MenuBook,
+                            contentDescription = null,
+                            tint = activeTheme.textPrimary,
+                            modifier = Modifier.size(22.dp)
                         )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "Keepsake Diary",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = activeTheme.textPrimary
+                            )
+                            Text(
+                                text = "${memories.size} saved entries",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = activeTheme.textSecondary
+                            )
+                        }
                     }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Open Keepsake Diary",
+                        tint = activeTheme.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
+                MinimalDivider(activeTheme)
             }
         }
     }
@@ -511,7 +466,7 @@ fun MemoriesTabScreen(
 
 @Composable
 private fun MemoryCollectionDetailView(
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     collection: MemoryCollection,
     onBack: () -> Unit,
     onPhotoClick: (PhotoEntity) -> Unit
@@ -526,7 +481,7 @@ private fun MemoryCollectionDetailView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
@@ -540,7 +495,7 @@ private fun MemoryCollectionDetailView(
                 Text(
                     text = collection.title,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = activeTheme.textPrimary
                 )
                 Text(
@@ -550,27 +505,38 @@ private fun MemoryCollectionDetailView(
                 )
             }
         }
+        MinimalDivider(activeTheme)
 
         val rows = remember(collection.photos) { collection.photos.chunked(3) }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 128.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            items(rows) { rowPhotos ->
+            items(
+                items = rows,
+                key = { it.firstOrNull()?.id ?: it.hashCode().toLong() },
+                contentType = { "memory_photo_row" }
+            ) { rowPhotos ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     rowPhotos.forEach { photo ->
-                        val thumb = remember(photo.id, photo.filePath) {
-                            PhotoImageProcessor.buildThumbnailRequest(context, photo.filePath, 260, 260)
+                        val thumb = remember(photo.id, photo.filePath, photo.sizeBytes, photo.dateTaken) {
+                            PhotoImageProcessor.buildThumbnailRequest(
+                                context,
+                                photo.filePath,
+                                260,
+                                260,
+                                cacheVersion = "${photo.sizeBytes}_${photo.dateTaken}"
+                            )
                         }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
-                                .clip(RoundedCornerShape(4.dp))
+                                .background(activeTheme.placeholder)
                                 .clickable { onPhotoClick(photo) }
                         ) {
                             AsyncImage(
@@ -582,17 +548,17 @@ private fun MemoryCollectionDetailView(
                             if (photo.isVideo) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.6f),
+                                    color = Color.Black.copy(alpha = 0.55f),
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .size(30.dp)
+                                        .size(28.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
                                             contentDescription = "Video",
                                             tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -605,7 +571,7 @@ private fun MemoryCollectionDetailView(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .padding(6.dp)
-                                        .size(14.dp)
+                                        .size(13.dp)
                                 )
                             }
                         }

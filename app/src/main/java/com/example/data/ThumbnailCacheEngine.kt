@@ -204,10 +204,12 @@ fun PrefetchGridThumbnails(
                 }
 
                 for (i in indicesToLoad) {
-                    val path = photos.getOrNull(i)?.filePath ?: continue
+                    val photoItem = photos.getOrNull(i) ?: continue
+                    val path = photoItem.filePath
                     if (path.isBlank()) continue
                     val tier = if (thumbSizePx <= 180) 160 else 220
-                    val key = "thumb_${tier}_$path"
+                    val version = "${photoItem.sizeBytes}_${photoItem.dateTaken}"
+                    val key = "thumb_${tier}_${path}_$version"
                     targetKeys.add(key)
 
                     // Skip enqueuing if already hot in Coil's memory cache
@@ -217,7 +219,8 @@ fun PrefetchGridThumbnails(
                             context = context,
                             pathOrUri = path,
                             widthPx = thumbSizePx,
-                            heightPx = thumbSizePx
+                            heightPx = thumbSizePx,
+                            cacheVersion = version
                         )
                         activeDisposables[key] = imageLoader.enqueue(request)
                     }

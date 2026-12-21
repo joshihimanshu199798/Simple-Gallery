@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.formatBytes
-import com.example.ui.theme.CompleteUiThemeSpec
+import com.example.ui.theme.MinimalThemeSpec
 
 /**
  * 100% Free Local AI Model Manager Sheet.
@@ -72,7 +72,7 @@ import com.example.ui.theme.CompleteUiThemeSpec
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiModelManagerSheet(
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     highlightToolId: String? = null,
     onDismiss: () -> Unit
 ) {
@@ -398,7 +398,7 @@ fun AiModelManagerSheet(
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     LinearProgressIndicator(
                                         progress = { installState.progress },
-                                        color = activeTheme.secondaryAccent,
+                                        color = activeTheme.textSecondary,
                                         trackColor = activeTheme.surfaceVariant,
                                         modifier = Modifier
                                             .fillMaxWidth()

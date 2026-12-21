@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -168,10 +169,9 @@ import com.example.data.SortOption
 import com.example.data.formatBytes
 import com.example.service.AiOrganizerUiState
 import com.example.ui.GalleryFilterState
-import com.example.ui.theme.AppThemeCatalog
-import com.example.ui.theme.CompleteUiThemeSpec
-import com.example.ui.theme.GalleryLayoutStyle
-import com.example.ui.theme.LocalCompleteUiTheme
+import com.example.ui.components.MinimalDivider
+import com.example.ui.theme.LocalMinimalTheme
+import com.example.ui.theme.MinimalThemeSpec
 import java.io.File
 import kotlinx.coroutines.delay
 
@@ -186,15 +186,11 @@ data class SmartPhotoCategorySpec(
 @Composable
 fun TimelineScreen(
     photos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
-    themeFilterCategory: Int,
-    isThemeSwitcherExpanded: Boolean,
+    activeTheme: MinimalThemeSpec,
     isSearchExpanded: Boolean,
     filterState: GalleryFilterState,
     availableTags: List<String>,
     selectedPhotoIds: Set<Long> = emptySet(),
-    onSelectCompleteTheme: (CompleteUiThemeSpec) -> Unit,
-    onSelectThemeCategory: (Int) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectTag: (String) -> Unit,
     onSelectSort: (SortOption) -> Unit,
@@ -204,8 +200,6 @@ fun TimelineScreen(
     onStartSlideshow: () -> Unit,
     onImportClick: () -> Unit,
     onClearAlbumFilter: () -> Unit,
-    onCycleLayoutStyle: () -> Unit = {},
-    onSelectLayoutStyle: (GalleryLayoutStyle) -> Unit = {},
     onSelectGridDensity: (GridDensity) -> Unit = {},
     onSelectSquareGridMode: (Boolean) -> Unit = {},
     onPinchGridStyle: (Boolean) -> Unit = {},
@@ -309,16 +303,16 @@ fun TimelineScreen(
 
     val gridColumns = filterState.gridDensity.columns.coerceIn(1, 5)
 
-    // Aurora Category Selector: All, Camera, Videos, Favorites, Screenshots, Downloads, Edited
-    val smartCategorySpecs = remember(activeTheme.primaryAccent, activeTheme.secondaryAccent) {
+    // Minimal monochrome category selector
+    val smartCategorySpecs = remember(activeTheme.primaryAccent, activeTheme.textSecondary) {
         listOf(
             SmartPhotoCategorySpec("All", "All", "Complete Archive", activeTheme.primaryAccent),
             SmartPhotoCategorySpec("Camera", "Camera", "Camera Roll", activeTheme.primaryAccent),
-            SmartPhotoCategorySpec("Videos", "Videos", "Motion Clips", activeTheme.secondaryAccent),
+            SmartPhotoCategorySpec("Videos", "Videos", "Motion Clips", activeTheme.textSecondary),
             SmartPhotoCategorySpec("Favorites", "Favorites", "Hearted Prints", activeTheme.primaryAccent),
-            SmartPhotoCategorySpec("Screenshots", "Screenshots", "Screen Captures", activeTheme.secondaryAccent),
+            SmartPhotoCategorySpec("Screenshots", "Screenshots", "Screen Captures", activeTheme.textSecondary),
             SmartPhotoCategorySpec("Downloads", "Downloads", "Saved Files", activeTheme.primaryAccent),
-            SmartPhotoCategorySpec("Edited", "Edited", "Darkroom & Cropped", activeTheme.secondaryAccent)
+            SmartPhotoCategorySpec("Edited", "Edited", "Darkroom & Cropped", activeTheme.textSecondary)
         )
     }
 
@@ -1635,7 +1629,7 @@ fun TimelineScreen(
 private fun HomeTopHeaderBar(
     photoCount: Int,
     albumName: String?,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     gridColumns: Int,
     currentGridDensity: GridDensity,
     onSelectGridDensity: (GridDensity) -> Unit,
@@ -2229,7 +2223,7 @@ private fun VisualPhotoCategoriesStrip(
     specs: List<SmartPhotoCategorySpec>,
     allPhotos: List<PhotoEntity>,
     selectedTag: String,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onSelectCategory: (String) -> Unit
 ) {
     val unselectedBg = activeTheme.surfaceVariant.copy(alpha = if (activeTheme.isLight) 0.72f else 0.85f)
@@ -2334,7 +2328,7 @@ private fun RelativeDateSectionHeader(
     subtitleDate: String,
     groupPhotos: List<PhotoEntity>,
     selectedPhotoIds: Set<Long>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onToggleSelectGroup: () -> Unit
 ) {
     val allSelectedInGroup = remember(groupPhotos, selectedPhotoIds) {
@@ -2343,7 +2337,7 @@ private fun RelativeDateSectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp, start = 4.dp, end = 4.dp)
+            .padding(top = 12.dp, bottom = 6.dp, start = 2.dp, end = 2.dp)
             .testTag("date_group_header_${dateGroupTitle.lowercase().replace(" ", "_")}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -2352,25 +2346,11 @@ private fun RelativeDateSectionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Accent Dot
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when (dateGroupTitle) {
-                            "Today" -> Color(0xFF10B981)
-                            "Yesterday" -> activeTheme.primaryAccent
-                            else -> activeTheme.secondaryAccent
-                        }
-                    )
-            )
             Text(
-                text = dateGroupTitle.uppercase(),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.5.sp,
-                    letterSpacing = 0.7.sp
+                text = dateGroupTitle,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
                 ),
                 color = activeTheme.textPrimary
             )
@@ -2444,7 +2424,7 @@ private fun RelativeDateSectionHeader(
 @Composable
 private fun AiCompactStatusBanner(
     aiState: AiOrganizerUiState,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onCancelAiOrganize: () -> Unit,
     onDismissBanner: () -> Unit
 ) {
@@ -2494,284 +2474,11 @@ private fun AiCompactStatusBanner(
     }
 }
 
-@Composable
-fun CompleteUiDesignSwitcherCard(
-    activeTheme: CompleteUiThemeSpec,
-    selectedCategory: Int,
-    onSelectCategory: (Int) -> Unit,
-    onSelectTheme: (CompleteUiThemeSpec) -> Unit
-) {
-    val displayedThemes = remember(selectedCategory) {
-        when (selectedCategory) {
-            1 -> AppThemeCatalog.lightThemes
-            2 -> AppThemeCatalog.darkThemes
-            else -> AppThemeCatalog.allThemes
-        }
-    }
-
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = activeTheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, activeTheme.borderStroke, RoundedCornerShape(20.dp))
-            .testTag("complete_ui_switcher_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Header: Title & Count Badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Palette,
-                        contentDescription = null,
-                        tint = activeTheme.primaryAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Theme Palette",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = activeTheme.textPrimary
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = activeTheme.primaryAccent.copy(alpha = 0.12f)
-                ) {
-                    Text(
-                        text = "${displayedThemes.size} Available",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = activeTheme.primaryAccent,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-
-            // Category Filter Pills: All / Light / Dark (Full width segmented bar)
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = activeTheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    ThemeCategoryFilterPill(
-                        label = "All (${AppThemeCatalog.allThemes.size})",
-                        isSelected = selectedCategory == 0,
-                        activeColor = activeTheme.primaryAccent,
-                        textColor = activeTheme.textSecondary,
-                        onClick = { onSelectCategory(0) },
-                        tag = "theme_cat_all",
-                        modifier = Modifier.weight(1f)
-                    )
-                    ThemeCategoryFilterPill(
-                        label = "☀ Light (${AppThemeCatalog.lightThemes.size})",
-                        isSelected = selectedCategory == 1,
-                        activeColor = activeTheme.primaryAccent,
-                        textColor = activeTheme.textSecondary,
-                        onClick = { onSelectCategory(1) },
-                        tag = "theme_cat_light",
-                        modifier = Modifier.weight(1f)
-                    )
-                    ThemeCategoryFilterPill(
-                        label = "☾ Dark (${AppThemeCatalog.darkThemes.size})",
-                        isSelected = selectedCategory == 2,
-                        activeColor = activeTheme.primaryAccent,
-                        textColor = activeTheme.textSecondary,
-                        onClick = { onSelectCategory(2) },
-                        tag = "theme_cat_dark",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Themes List (Vertical list with clear 3-dot color swatches, non-truncating names, mode badges & active checkmark)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                displayedThemes.forEach { themeItem ->
-                    val isCurrent = themeItem.id == activeTheme.id
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isCurrent) {
-                            activeTheme.primaryAccent.copy(alpha = 0.10f)
-                        } else {
-                            activeTheme.surfaceVariant.copy(alpha = 0.55f)
-                        },
-                        border = androidx.compose.foundation.BorderStroke(
-                            width = if (isCurrent) 2.dp else 1.dp,
-                            color = if (isCurrent) activeTheme.primaryAccent else activeTheme.borderStroke
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectTheme(themeItem) }
-                            .testTag("theme_option_${themeItem.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // 3-color overlapping palette circles
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy((-6).dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(themeItem.background)
-                                        .border(1.dp, themeItem.borderStroke, CircleShape)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(themeItem.primaryAccent)
-                                        .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(themeItem.secondaryAccent)
-                                        .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)
-                                )
-                            }
-
-                            // Theme Name & Mode/Badge Label
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = themeItem.name.replace(" (Light)", "").replace(" (Dark)", ""),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
-                                        ),
-                                        color = if (isCurrent) activeTheme.primaryAccent else activeTheme.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Icon(
-                                        imageVector = if (themeItem.isLight) {
-                                            Icons.Default.LightMode
-                                        } else {
-                                            Icons.Default.DarkMode
-                                        },
-                                        contentDescription = null,
-                                        tint = if (themeItem.isLight) Color(0xFFF59E0B) else activeTheme.primaryAccent,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "${themeItem.modeLabel} • ${themeItem.shortBadge}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp
-                                    ),
-                                    color = activeTheme.textSecondary
-                                )
-                            }
-
-                            // Active Selection Indicator
-                            if (isCurrent) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = activeTheme.primaryAccent,
-                                    modifier = Modifier.size(22.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected theme",
-                                            tint = activeTheme.onPrimaryAccent,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.Transparent,
-                                    border = androidx.compose.foundation.BorderStroke(1.5.dp, activeTheme.borderStroke),
-                                    modifier = Modifier.size(22.dp)
-                                ) {}
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeCategoryFilterPill(
-    label: String,
-    isSelected: Boolean,
-    activeColor: Color,
-    textColor: Color,
-    onClick: () -> Unit,
-    tag: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (isSelected) activeColor else Color.Transparent,
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 11.5.sp
-                ),
-                color = if (isSelected) LocalCompleteUiTheme.current.onPrimaryAccent else textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThemeAdaptiveShowcaseCard(
     photo: PhotoEntity,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     gridColumns: Int = 3,
     isHeroFullSpan: Boolean,
     isCompactGrid: Boolean = false,
@@ -2792,13 +2499,13 @@ private fun ThemeAdaptiveShowcaseCard(
     onRequestDeleteFromStorage: () -> Unit = {}
 ) {
     val cornerRadius = when {
-        isSelected -> 12.dp
-        gridColumns >= 3 -> 6.dp
-        gridColumns == 2 -> 8.dp
-        else -> 12.dp
+        isSelected -> 8.dp
+        gridColumns >= 3 -> 2.dp
+        gridColumns == 2 -> 4.dp
+        else -> 8.dp
     }
     val cardScale = if (isSelected) 0.94f else 1f
-    val borderWidth = if (isSelected) 2.dp else 0.dp
+    val borderWidth = if (isSelected) 1.5.dp else 0.dp
     val borderColor = if (isSelected) activeTheme.primaryAccent else Color.Transparent
     val cardAspectRatio = when {
         isSquareGrid -> 1f
@@ -2817,10 +2524,19 @@ private fun ThemeAdaptiveShowcaseCard(
     val thumbSizePx = remember(gridColumns) {
         com.example.data.optimalGridThumbSizePx(gridColumns)
     }
-    val thumbnailRequest = remember(photo.id, photo.filePath, photo.sizeBytes, thumbSizePx) {
-        PhotoImageProcessor.buildThumbnailRequest(context, photo.filePath, thumbSizePx, thumbSizePx)
+    val cacheVersion = remember(photo.sizeBytes, photo.dateTaken) {
+        "${photo.sizeBytes}_${photo.dateTaken}"
     }
-    var thumbnailDecodeFailed by remember(photo.id, photo.filePath) {
+    val thumbnailRequest = remember(photo.id, photo.filePath, cacheVersion, thumbSizePx) {
+        PhotoImageProcessor.buildThumbnailRequest(
+            context,
+            photo.filePath,
+            thumbSizePx,
+            thumbSizePx,
+            cacheVersion = cacheVersion
+        )
+    }
+    var thumbnailDecodeFailed by remember(photo.id, photo.filePath, cacheVersion) {
         mutableStateOf(false)
     }
 
@@ -3039,7 +2755,7 @@ fun AlbumsGridScreen(
     onDeleteAlbumPreservingPhotos: (String) -> Unit = {},
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState()
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     val context = LocalContext.current
     val albumPrefs = remember(context) {
         context.getSharedPreferences("simple_gallery_prefs", android.content.Context.MODE_PRIVATE)
@@ -3047,10 +2763,9 @@ fun AlbumsGridScreen(
     var pinnedAlbums by remember {
         mutableStateOf(com.example.ui.studio.StudioPreferenceStore.loadPinnedAlbums(context))
     }
-    // 0 = 2-column (Aurora default), 1 = 3-column compact, 2 = wide list cards
+    // 2 = Minimal vertical list rows (default), 0 = 2-column grid, 1 = 3-column compact grid
     var viewMode by remember {
-        val legacyList = albumPrefs.getBoolean("albums_grid_list_view", false)
-        mutableStateOf(albumPrefs.getInt("albums_view_mode_v2", if (legacyList) 2 else 0))
+        mutableStateOf(albumPrefs.getInt("albums_view_mode_v3", 2))
     }
     var albumPendingRename by remember { mutableStateOf<String?>(null) }
     var renameInput by remember { mutableStateOf("") }
@@ -3237,7 +2952,7 @@ fun AlbumsGridScreen(
                                 val next = (viewMode + 1) % 3
                                 viewMode = next
                                 albumPrefs.edit()
-                                    .putInt("albums_view_mode_v2", next)
+                                    .putInt("albums_view_mode_v3", next)
                                     .putBoolean("albums_grid_list_view", next == 2)
                                     .apply()
                             }
@@ -3506,14 +3221,14 @@ fun AlbumsGridScreen(
                             } else {
                                 Surface(
                                     shape = CircleShape,
-                                    color = activeTheme.secondaryAccent.copy(alpha = 0.16f),
+                                    color = activeTheme.surfaceVariant,
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.AutoAwesome,
                                             contentDescription = null,
-                                            tint = activeTheme.secondaryAccent,
+                                            tint = activeTheme.textPrimary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -3758,47 +3473,43 @@ private fun AlbumCard(
     isPinned: Boolean = false,
     isCompact3Col: Boolean = false,
     isListView: Boolean = false,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onTogglePin: () -> Unit = {},
     onRenameRequest: () -> Unit = {},
     onDeleteRequest: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val cornerRadius = if (isCompact3Col) 14.dp else 18.dp
+    val cornerRadius = if (isCompact3Col) 8.dp else 10.dp
     val itemCountLabel = if (album.photoCount == 1) "1 photo" else "${album.photoCount} photos"
     var menuExpanded by remember { mutableStateOf(false) }
 
     if (isListView) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = activeTheme.surface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, activeTheme.borderStroke),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
                 .clickable(onClick = onClick)
                 .testTag("album_card_${album.name}")
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(10.dp),
+                    .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(activeTheme.surfaceVariant),
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(activeTheme.placeholder),
                     contentAlignment = Alignment.Center
                 ) {
                     val cover = previewPaths.firstOrNull()
                     if (cover != null) {
                         AsyncImage(
                             model = remember(cover) {
-                                PhotoImageProcessor.buildThumbnailRequest(context, cover, 220, 220)
+                                PhotoImageProcessor.buildThumbnailRequest(context, cover, 180, 180)
                             },
                             contentDescription = album.name,
                             contentScale = ContentScale.Crop,
@@ -3809,15 +3520,15 @@ private fun AlbumCard(
                             imageVector = Icons.Default.PhotoLibrary,
                             contentDescription = null,
                             tint = activeTheme.textSecondary.copy(alpha = 0.55f),
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = album.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                             color = activeTheme.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -3826,8 +3537,8 @@ private fun AlbumCard(
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = "Pinned",
-                                tint = activeTheme.primaryAccent,
-                                modifier = Modifier.size(14.dp)
+                                tint = activeTheme.textPrimary,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -3842,7 +3553,8 @@ private fun AlbumCard(
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "Album options",
-                            tint = activeTheme.textSecondary
+                            tint = activeTheme.textSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     DropdownMenu(
@@ -3864,7 +3576,14 @@ private fun AlbumCard(
                         )
                     }
                 }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = activeTheme.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
+            MinimalDivider(activeTheme)
         }
         return
     }
@@ -4042,7 +3761,7 @@ fun PhotoSortDropdownMenu(
     onDismiss: () -> Unit,
     currentSort: SortOption,
     onSelectSort: (SortOption) -> Unit,
-    activeTheme: CompleteUiThemeSpec
+    activeTheme: MinimalThemeSpec
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -4130,7 +3849,7 @@ fun AlbumSortDropdownMenu(
     onDismiss: () -> Unit,
     currentSort: AlbumSortOption,
     onSelectSort: (AlbumSortOption) -> Unit,
-    activeTheme: CompleteUiThemeSpec
+    activeTheme: MinimalThemeSpec
 ) {
     DropdownMenu(
         expanded = expanded,

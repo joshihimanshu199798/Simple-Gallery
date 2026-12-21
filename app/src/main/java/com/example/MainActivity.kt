@@ -61,7 +61,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesomeMosaic
 import androidx.compose.material.icons.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.Build
@@ -153,20 +153,20 @@ import com.example.data.formatBytes
 import com.example.service.configureAppCheck
 import com.example.ui.GalleryTab
 import com.example.ui.GalleryViewModel
+import com.example.ui.components.MinimalDivider
 import com.example.ui.screens.AlbumsGridScreen
 import com.example.ui.screens.BentoCollageMakerSheet
-import com.example.ui.screens.CompleteUiDesignSwitcherCard
 import com.example.ui.screens.ExifMetadataBottomSheet
 import com.example.ui.screens.LittleMemoriesScreen
 import com.example.ui.screens.MoveOrCopyAlbumDialog
 import com.example.ui.screens.PhotoCompareBottomSheet
 import com.example.ui.screens.PhotoEditorScreen
 import com.example.ui.screens.PhotoLightboxScreen
+import com.example.ui.screens.RecycleBinScreen
 import com.example.ui.screens.TimelineScreen
+import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.WatermarkStudioSheet
-import com.example.ui.theme.AppThemeCatalog
-import com.example.ui.theme.CompleteUiThemeSpec
-import com.example.ui.theme.GalleryLayoutStyle
+import com.example.ui.theme.MinimalThemeSpec
 import com.example.ui.theme.SimpleGalleryTheme
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -190,7 +190,6 @@ import com.example.ui.screens.PersonDetailScreen
 import com.example.ui.screens.QuickCleanTriageOverlay
 import com.example.ui.screens.RichSearchOverlay
 import com.example.ui.screens.SettingsBottomSheet
-import com.example.ui.screens.StudioTabScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -301,8 +300,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val context = LocalContext.current
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val activeTheme by viewModel.activeTheme.collectAsStateWithLifecycle()
-    val themeFilterCategory by viewModel.themeFilterCategory.collectAsStateWithLifecycle()
-    val isThemeSwitcherExpanded by viewModel.isThemeSwitcherExpanded.collectAsStateWithLifecycle()
     val isSearchExpanded by viewModel.isSearchExpanded.collectAsStateWithLifecycle()
     val isCompareModalOpen by viewModel.isCompareModalOpen.collectAsStateWithLifecycle()
     val isCollageModalOpen by viewModel.isCollageModalOpen.collectAsStateWithLifecycle()
@@ -322,10 +319,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val albumSortOption by viewModel.albumSortOption.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val milestones by viewModel.milestones.collectAsStateWithLifecycle()
-    val creativeProjects by viewModel.creativeProjects.collectAsStateWithLifecycle()
-    val studioSubScreenName by viewModel.studioSubScreenName.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-    val selectedAccentId by viewModel.selectedAccentId.collectAsStateWithLifecycle()
     val useRoundedThumbnails by viewModel.useRoundedThumbnails.collectAsStateWithLifecycle()
     val faceClusteringEnabled by viewModel.faceClusteringEnabled.collectAsStateWithLifecycle()
     val faceIndexingState by viewModel.faceIndexingUiState.collectAsStateWithLifecycle()
@@ -337,9 +331,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     val editingPhoto by viewModel.editingPhoto.collectAsStateWithLifecycle()
     val editorInitialTab by viewModel.editorInitialTab.collectAsStateWithLifecycle()
     val isCombiningScreenshots by viewModel.isCombiningScreenshots.collectAsStateWithLifecycle()
-    val preselectedStudioPhotoId by viewModel.preselectedStudioPhotoId.collectAsStateWithLifecycle()
-    val batchProgress by viewModel.batchProgress.collectAsStateWithLifecycle()
-    val pendingEditorRecipeJson by viewModel.pendingEditorRecipeJson.collectAsStateWithLifecycle()
     val photoForMemoryComposer by viewModel.photoForMemoryComposer.collectAsStateWithLifecycle()
     val isSlideshowPlaying by viewModel.isSlideshowPlaying.collectAsStateWithLifecycle()
     val slideshowIntervalSec by viewModel.slideshowIntervalSec.collectAsStateWithLifecycle()
@@ -361,10 +352,10 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
     var showBatchAlbumDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showFreeModelManagerSheet by remember { mutableStateOf(false) }
-    var showThemeCatalogDialog by remember { mutableStateOf(false) }
+    var showVaultOverlay by remember { mutableStateOf(false) }
+    var showRecycleBinOverlay by remember { mutableStateOf(false) }
     var isDiaryOpen by remember { mutableStateOf(false) }
     var photosPendingPermanentDelete by remember { mutableStateOf<List<PhotoEntity>>(emptyList()) }
-    var isStudioWorkspaceActive by remember { mutableStateOf(false) }
     var isSearchOverlayOpen by remember { mutableStateOf(false) }
     var isQuickCleanOpen by remember { mutableStateOf(false) }
     var isPeopleDirectoryOpen by remember { mutableStateOf(false) }
@@ -441,7 +432,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         val nowGranted = isGranted || checkMediaReadPermission(context)
         systemPermissionGranted = nowGranted
         if (nowGranted) {
-            viewModel.syncDeviceGalleryAutomatically(silent = false)
+            viewModel.onMediaPermissionGranted()
         }
     }
 
@@ -451,7 +442,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         val nowGranted = permissionsMap.values.any { it } || checkMediaReadPermission(context)
         systemPermissionGranted = nowGranted
         if (nowGranted) {
-            viewModel.syncDeviceGalleryAutomatically(silent = false)
+            viewModel.onMediaPermissionGranted()
         }
     }
 
@@ -461,7 +452,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         val nowGranted = permissionsMap.values.any { it } || checkMediaReadPermission(context)
         systemPermissionGranted = nowGranted
         if (nowGranted) {
-            viewModel.syncDeviceGalleryAutomatically(silent = false)
+            viewModel.onMediaPermissionGranted()
         }
     }
 
@@ -512,7 +503,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             systemPermissionGranted = true
             if (!previousPermissionGranted) {
                 previousPermissionGranted = true
-                viewModel.syncDeviceGalleryAutomatically(silent = false)
+                viewModel.onMediaPermissionGranted()
             }
         }
     }
@@ -535,7 +526,11 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                 val wasGranted = systemPermissionGranted
                 systemPermissionGranted = granted
                 if (granted || mediaPermissionState.status.isGranted) {
-                    viewModel.syncDeviceGalleryAutomatically(silent = wasGranted)
+                    if (!wasGranted) {
+                        viewModel.onMediaPermissionGranted()
+                    } else {
+                        viewModel.syncDeviceGalleryAutomatically(silent = true)
+                    }
                 }
             }
         }
@@ -747,9 +742,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             onOpenPersonDetail = { person ->
                 activePersonId = person.id
                 viewModel.closeLightbox()
-            },
-            onOpenAiMagic = { targetPhoto ->
-                viewModel.openAiMagicWithPhoto(targetPhoto)
             }
         )
         return
@@ -803,14 +795,10 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                         TimelineScreen(
                             photos = filteredPhotos,
                             activeTheme = activeTheme,
-                            themeFilterCategory = themeFilterCategory,
-                            isThemeSwitcherExpanded = isThemeSwitcherExpanded,
                             isSearchExpanded = isSearchExpanded,
                             filterState = filterState,
                             availableTags = availableTags,
                             selectedPhotoIds = selectedIds,
-                            onSelectCompleteTheme = viewModel::selectCompleteTheme,
-                            onSelectThemeCategory = viewModel::setThemeFilterCategory,
                             onSearchQueryChange = viewModel::updateSearchQuery,
                             onSelectTag = viewModel::selectTagFilter,
                             onSelectSort = viewModel::updateSortOption,
@@ -832,8 +820,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                             },
                             onImportClick = launchPhotoPicker,
                             onClearAlbumFilter = { viewModel.openAlbumDetail(null) },
-                            onCycleLayoutStyle = { viewModel.pinchAdjustGridStyle(zoomIn = false) },
-                            onSelectLayoutStyle = { viewModel.setLayoutStyleOverride(it) },
                             onSelectGridDensity = { viewModel.setGridDensity(it) },
                             onSelectSquareGridMode = { viewModel.setSquareGridMode(it) },
                             onPinchGridStyle = { zoomIn -> viewModel.pinchAdjustGridStyle(zoomIn) },
@@ -932,14 +918,10 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                 TimelineScreen(
                                     photos = filteredPhotos,
                                     activeTheme = activeTheme,
-                                    themeFilterCategory = themeFilterCategory,
-                                    isThemeSwitcherExpanded = false,
                                     isSearchExpanded = isSearchExpanded,
                                     filterState = filterState,
                                     availableTags = availableTags,
                                     selectedPhotoIds = selectedIds,
-                                    onSelectCompleteTheme = viewModel::selectCompleteTheme,
-                                    onSelectThemeCategory = viewModel::setThemeFilterCategory,
                                     onSearchQueryChange = viewModel::updateSearchQuery,
                                     onSelectTag = viewModel::selectTagFilter,
                                     onSelectSort = viewModel::updateSortOption,
@@ -961,8 +943,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                     },
                                     onImportClick = launchPhotoPicker,
                                     onClearAlbumFilter = { viewModel.openAlbumDetail(null) },
-                                    onCycleLayoutStyle = { viewModel.pinchAdjustGridStyle(zoomIn = false) },
-                                    onSelectLayoutStyle = { viewModel.setLayoutStyleOverride(it) },
                                     onSelectGridDensity = { viewModel.setGridDensity(it) },
                                     onSelectSquareGridMode = { viewModel.setSquareGridMode(it) },
                                     onPinchGridStyle = { zoomIn -> viewModel.pinchAdjustGridStyle(zoomIn) },
@@ -1047,6 +1027,11 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                         }
                     }
                     GalleryTab.MEMORIES -> {
+                        LaunchedEffect(photoForMemoryComposer) {
+                            if (photoForMemoryComposer != null) {
+                                isDiaryOpen = true
+                            }
+                        }
                         if (isDiaryOpen) {
                             BackHandler { isDiaryOpen = false }
                             LittleMemoriesScreen(
@@ -1083,169 +1068,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                                 onOpenPeopleDirectory = { isPeopleDirectoryOpen = true },
                                 onOpenPerson = { person -> activePersonId = person.id },
                                 onOpenDiary = { isDiaryOpen = true }
-                            )
-                        }
-                    }
-                    GalleryTab.STUDIO -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            StudioTabScreen(
-                                photos = allVisiblePhotos,
-                                activeTheme = activeTheme,
-                                preselectedPhotoId = preselectedStudioPhotoId,
-                                isExportingCombined = isCombiningScreenshots,
-                                onConsumePreselectedPhoto = viewModel::consumePreselectedStudioPhoto,
-                                onSaveCombinedScreenshots = { selectedList, stitchConfig ->
-                                    viewModel.combineScreenshots(selectedList, stitchConfig)
-                                },
-                                onAdvancedSaveEdits = { photo, cropRatio, customCropRect, rot, flipH, flipV, exp, bright, cont, sat, high, shad, temp, tint, vig, gr, fMat, fInt, smooth, saveCopy ->
-                                    viewModel.applyAdvancedStudioEdits(
-                                        original = photo,
-                                        cropRatio = cropRatio,
-                                        customCropRect = customCropRect,
-                                        rotationDegrees = rot,
-                                        flipH = flipH,
-                                        flipV = flipV,
-                                        exposure = exp,
-                                        brightness = bright,
-                                        contrast = cont,
-                                        saturation = sat,
-                                        highlights = high,
-                                        shadows = shad,
-                                        temperature = temp,
-                                        tint = tint,
-                                        vignette = vig,
-                                        grain = gr,
-                                        filterMatrix = fMat,
-                                        filterIntensity = fInt,
-                                        skinSmoothing = smooth,
-                                        saveAsCopy = saveCopy
-                                    )
-                                },
-                                onExecuteAiCutout = { targetPhoto ->
-                                    viewModel.exportAiCutout(targetPhoto)
-                                },
-                                onExecuteAiInpaint = { targetPhoto, rects ->
-                                    viewModel.exportAiInpaint(targetPhoto, rects)
-                                },
-                                onExecuteAiBgReplace = { targetPhoto, style ->
-                                    viewModel.exportAiBgReplace(targetPhoto, style)
-                                },
-                                onExecuteAiRestore = { targetPhoto ->
-                                    viewModel.exportAiRestoration(targetPhoto)
-                                },
-                                onExecuteAiSuperRes = { targetPhoto ->
-                                    viewModel.exportAiSuperRes(targetPhoto)
-                                },
-                                onCompressBatch = { targets, format, quality, scalePercent, preserveExif ->
-                                    viewModel.compressPhotosBatch(
-                                        targets = targets,
-                                        format = format,
-                                        quality = quality,
-                                        scalePercent = scalePercent,
-                                        preserveExif = preserveExif
-                                    )
-                                },
-                                onCreateCollage = { paths, mode, ratio, spacing, cornerRadius, bgHex ->
-                                    viewModel.createAdvancedCollage(
-                                        photoPaths = paths,
-                                        layoutMode = mode,
-                                        aspectRatio = ratio,
-                                        spacingDp = spacing,
-                                        cornerRadiusDp = cornerRadius,
-                                        backgroundColorHex = bgHex
-                                    )
-                                },
-                                onExecuteBatch = { targets, mode, presetId, cropRatio, filterIntensity, rotationDegrees ->
-                                    viewModel.executeBatchStudioAction(
-                                        targets = targets,
-                                        mode = mode,
-                                        presetId = presetId,
-                                        cropRatio = cropRatio,
-                                        filterIntensity = filterIntensity,
-                                        rotationDegrees = rotationDegrees
-                                    )
-                                },
-                                onDevelopRaw = { photo, kelvin, tint, exposure, high, shadow, chroma ->
-                                    viewModel.exportRawDevelopedPhoto(
-                                        photo = photo,
-                                        kelvinTemp = kelvin,
-                                        tint = tint,
-                                        exposureEv = exposure,
-                                        highlightRecovery = high,
-                                        shadowRecovery = shadow,
-                                        chromaDenoise = chroma
-                                    )
-                                },
-                                onPickCustomPhoto = launchPhotoPicker,
-                                onTakeCameraPhoto = launchCameraCapture,
-                                onWorkspaceActiveChanged = { isStudioWorkspaceActive = it },
-                                vaultPhotos = vaultPhotos,
-                                trashedPhotos = trashedPhotos,
-                                isVaultUnlocked = isVaultUnlocked,
-                                hasCustomVaultPin = hasCustomVaultPin,
-                                vaultBiometricEnabled = vaultBiometricEnabled,
-                                onToggleVaultBiometric = viewModel::toggleVaultBiometric,
-                                onAttemptUnlockVault = viewModel::attemptUnlockVault,
-                                onQuickUnlockVault = viewModel::quickUnlockVault,
-                                onLockVault = viewModel::lockVault,
-                                onChangeVaultPin = viewModel::updateVaultPin,
-                                onUnhideVaultPhoto = { photo ->
-                                    viewModel.setVaultLocked(listOf(photo.id), false)
-                                },
-                                onRestoreTrashPhoto = { photo ->
-                                    viewModel.restoreFromTrash(listOf(photo.id))
-                                },
-                                onDeletePermanently = { photo ->
-                                    viewModel.permanentlyDelete(listOf(photo.id))
-                                },
-                                onEmptyTrash = { viewModel.emptyRecycleBin() },
-                                onOpenCompare = { viewModel.openCompareModal() },
-                                onOpenWatermark = { viewModel.openWatermarkModal() },
-                                onCreateFramedPhoto = { photo, frameStyle, showExif, badgeText ->
-                                    viewModel.createFramedPhoto(photo, frameStyle, showExif, badgeText)
-                                },
-                                onStartAiOrganizeAll = { onlyUntagged ->
-                                    viewModel.startAiOrganizeAllPhotos(onlyUntagged)
-                                },
-                                aiOrganizerUiState = aiOrganizerUiState,
-                                onPhotoClick = { photo -> viewModel.openLightbox(photo) },
-                                creativeProjects = creativeProjects,
-                                initialSubScreenName = studioSubScreenName,
-                                onSubScreenChanged = viewModel::setStudioSubScreenName,
-                                onSaveCreationBitmap = { bmp, title, album, prefix, type, tool, srcPath, recipe, mime ->
-                                    viewModel.saveStudioCreationBitmap(
-                                        bitmap = bmp,
-                                        title = title,
-                                        albumName = album,
-                                        filePrefix = prefix,
-                                        projectType = type,
-                                        toolName = tool,
-                                        sourcePhotoPath = srcPath,
-                                        recipeJson = recipe,
-                                        mimeType = mime
-                                    )
-                                },
-                                onRecordCreativeProject = { title, type, srcPath, outPath, tool ->
-                                    viewModel.saveCreativeProject(
-                                        title = title,
-                                        type = type,
-                                        sourcePhotoPath = srcPath,
-                                        outputPhotoPath = outPath,
-                                        toolName = tool
-                                    )
-                                },
-                                onRenameCreativeProject = viewModel::renameCreativeProject,
-                                onDuplicateCreativeProject = viewModel::duplicateCreativeProject,
-                                onDeleteCreativeProject = viewModel::deleteCreativeProject,
-                                onOpenSettings = { showSettingsDialog = true },
-                                batchProgress = batchProgress,
-                                onCancelBatch = viewModel::cancelBatchProcessing,
-                                onClearBatchResult = viewModel::clearBatchProgress,
-                                pendingEditorRecipeJson = pendingEditorRecipeJson,
-                                onConsumePendingEditorRecipe = viewModel::consumePendingEditorRecipe,
-                                onSendBitmapToPhotoEditor = viewModel::sendBitmapToPhotoEditor
                             )
                         }
                     }
@@ -1313,7 +1135,7 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
                         },
                         onClearSelection = { viewModel.clearSelection() }
                     )
-                } else if (!isStudioWorkspaceActive || currentTab != GalleryTab.STUDIO) {
+                } else {
                     FloatingGalleryBottomDock(
                         currentTab = currentTab,
                         activeTheme = activeTheme,
@@ -1481,7 +1303,6 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         SettingsBottomSheet(
             activeTheme = activeTheme,
             themeMode = themeMode,
-            selectedAccentId = selectedAccentId,
             gridDensity = filterState.gridDensity,
             useRoundedThumbnails = useRoundedThumbnails,
             groupByRelativeDate = filterState.groupByRelativeDate,
@@ -1492,10 +1313,9 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             vaultBiometricEnabled = vaultBiometricEnabled,
             totalPhotosCount = allVisiblePhotos.size,
             totalLibraryBytes = totalLibraryBytes,
+            previewPhotos = allVisiblePhotos.take(6),
             onDismiss = { showSettingsDialog = false },
             onSelectThemeMode = viewModel::setThemeMode,
-            onSelectAccent = viewModel::setAccentSwatch,
-            onOpenThemeCatalog = { showThemeCatalogDialog = true },
             onSelectGridDensity = viewModel::setGridDensity,
             onToggleRoundedThumbnails = viewModel::toggleRoundedThumbnails,
             onToggleGroupByDate = viewModel::toggleGroupByRelativeDate,
@@ -1505,8 +1325,14 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
             onToggleAiMoveIntoCategoryAlbums = viewModel::toggleAiMoveIntoCategoryAlbums,
             onToggleFaceClustering = viewModel::toggleFaceClustering,
             onToggleVaultBiometric = viewModel::toggleVaultBiometric,
-            onOpenVault = { viewModel.selectTab(GalleryTab.STUDIO) },
-            onOpenRecycleBin = { viewModel.selectTab(GalleryTab.STUDIO) },
+            onOpenVault = {
+                showSettingsDialog = false
+                showVaultOverlay = true
+            },
+            onOpenRecycleBin = {
+                showSettingsDialog = false
+                showRecycleBinOverlay = true
+            },
             onClearThumbnailCache = viewModel::clearThumbnailCache,
             onSyncDeviceGallery = { viewModel.syncDeviceGalleryAutomatically(silent = false) }
         )
@@ -1519,34 +1345,107 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
         )
     }
 
-    if (showThemeCatalogDialog) {
-        AlertDialog(
-            onDismissRequest = { showThemeCatalogDialog = false },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = activeTheme.surface,
-            title = {
-                Text(
-                    text = "Theme Catalog",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = activeTheme.textPrimary
-                )
-            },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    CompleteUiDesignSwitcherCard(
-                        activeTheme = activeTheme,
-                        selectedCategory = themeFilterCategory,
-                        onSelectCategory = viewModel::setThemeFilterCategory,
-                        onSelectTheme = viewModel::selectCompleteTheme
+    if (showVaultOverlay) {
+        BackHandler { showVaultOverlay = false }
+        Surface(
+            color = activeTheme.background,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("vault_overlay_screen")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { showVaultOverlay = false },
+                        modifier = Modifier.testTag("vault_overlay_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = activeTheme.textPrimary
+                        )
+                    }
+                    Text(
+                        text = "Private Vault",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = activeTheme.textPrimary
                     )
                 }
-            },
-            confirmButton = {
-                Button(onClick = { showThemeCatalogDialog = false }) {
-                    Text("Done")
+                MinimalDivider(theme = activeTheme)
+                Box(modifier = Modifier.weight(1f)) {
+                    VaultScreen(
+                        isUnlocked = isVaultUnlocked,
+                        hasCustomPin = hasCustomVaultPin,
+                        vaultPhotos = vaultPhotos,
+                        biometricEnabled = vaultBiometricEnabled,
+                        onToggleBiometric = viewModel::toggleVaultBiometric,
+                        onAttemptUnlock = viewModel::attemptUnlockVault,
+                        onQuickUnlock = viewModel::quickUnlockVault,
+                        onLockVault = viewModel::lockVault,
+                        onChangePin = viewModel::updateVaultPin,
+                        onPhotoClick = { photo -> viewModel.openLightbox(photo) },
+                        onUnhidePhoto = { photo -> viewModel.setVaultLocked(listOf(photo.id), false) }
+                    )
                 }
             }
-        )
+        }
+    }
+
+    if (showRecycleBinOverlay) {
+        BackHandler { showRecycleBinOverlay = false }
+        Surface(
+            color = activeTheme.background,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("recycle_bin_overlay_screen")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { showRecycleBinOverlay = false },
+                        modifier = Modifier.testTag("recycle_bin_overlay_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = activeTheme.textPrimary
+                        )
+                    }
+                    Text(
+                        text = "Recycle Bin",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = activeTheme.textPrimary
+                    )
+                }
+                MinimalDivider(theme = activeTheme)
+                Box(modifier = Modifier.weight(1f)) {
+                    RecycleBinScreen(
+                        trashedPhotos = trashedPhotos,
+                        onRestorePhoto = { photo -> viewModel.restoreFromTrash(listOf(photo.id)) },
+                        onDeletePermanently = { photo -> viewModel.permanentlyDelete(listOf(photo.id)) },
+                        onEmptyTrash = { viewModel.emptyRecycleBin() }
+                    )
+                }
+            }
+        }
     }
 
     // Create New Album Dialog
@@ -1750,86 +1649,52 @@ fun SimpleGalleryApp(viewModel: GalleryViewModel) {
 @Composable
 private fun FloatingGalleryBottomDock(
     currentTab: GalleryTab,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onSelectTab: (GalleryTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val frostedContainerColor = activeTheme.dockBackground.copy(
-        alpha = if (activeTheme.isLight) 0.94f else 0.92f
-    )
-    val dockBorderColor = if (activeTheme.isLight) {
-        activeTheme.borderStroke.copy(alpha = 0.85f)
-    } else {
-        activeTheme.borderStroke.copy(alpha = 0.9f)
-    }
-
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        activeTheme.background.copy(alpha = if (activeTheme.isLight) 0.82f else 0.86f),
-                        activeTheme.background.copy(alpha = 0.98f)
-                    )
-                )
-            )
+            .background(activeTheme.dockBackground)
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("bottom_navigation_bar"),
-        contentAlignment = Alignment.BottomCenter
+            .testTag("bottom_navigation_bar")
     ) {
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = frostedContainerColor,
-            shadowElevation = if (activeTheme.isLight) 12.dp else 20.dp,
+        MinimalDivider(theme = activeTheme)
+        Row(
             modifier = Modifier
-                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .height(64.dp)
-                .border(1.dp, dockBorderColor, RoundedCornerShape(32.dp))
+                .widthIn(max = 600.dp)
+                .align(Alignment.CenterHorizontally)
+                .height(60.dp)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FloatingDockTabItem(
-                    tab = GalleryTab.PICS,
-                    selected = currentTab == GalleryTab.PICS,
-                    icon = Icons.Default.PhotoLibrary,
-                    activeTheme = activeTheme,
-                    onClick = { onSelectTab(GalleryTab.PICS) },
-                    modifier = Modifier.weight(1f)
-                )
-                FloatingDockTabItem(
-                    tab = GalleryTab.ALBUMS,
-                    selected = currentTab == GalleryTab.ALBUMS,
-                    icon = Icons.Default.Collections,
-                    activeTheme = activeTheme,
-                    onClick = { onSelectTab(GalleryTab.ALBUMS) },
-                    modifier = Modifier.weight(1f)
-                )
-                FloatingDockTabItem(
-                    tab = GalleryTab.MEMORIES,
-                    selected = currentTab == GalleryTab.MEMORIES,
-                    icon = Icons.Default.MenuBook,
-                    activeTheme = activeTheme,
-                    onClick = { onSelectTab(GalleryTab.MEMORIES) },
-                    modifier = Modifier.weight(1f)
-                )
-                FloatingDockTabItem(
-                    tab = GalleryTab.STUDIO,
-                    selected = currentTab == GalleryTab.STUDIO,
-                    icon = Icons.Default.AutoAwesome,
-                    activeTheme = activeTheme,
-                    onClick = { onSelectTab(GalleryTab.STUDIO) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            FloatingDockTabItem(
+                tab = GalleryTab.PICS,
+                selected = currentTab == GalleryTab.PICS,
+                icon = Icons.Default.PhotoLibrary,
+                activeTheme = activeTheme,
+                onClick = { onSelectTab(GalleryTab.PICS) },
+                modifier = Modifier.weight(1f)
+            )
+            FloatingDockTabItem(
+                tab = GalleryTab.ALBUMS,
+                selected = currentTab == GalleryTab.ALBUMS,
+                icon = Icons.Default.Collections,
+                activeTheme = activeTheme,
+                onClick = { onSelectTab(GalleryTab.ALBUMS) },
+                modifier = Modifier.weight(1f)
+            )
+            FloatingDockTabItem(
+                tab = GalleryTab.MEMORIES,
+                selected = currentTab == GalleryTab.MEMORIES,
+                icon = Icons.Default.MenuBook,
+                activeTheme = activeTheme,
+                onClick = { onSelectTab(GalleryTab.MEMORIES) },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -1837,7 +1702,7 @@ private fun FloatingGalleryBottomDock(
 @Composable
 private fun SelectedPhotosBottomActionDock(
     selectedCount: Int,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onFavoriteSelected: () -> Unit,
     onAiTagSelected: () -> Unit,
     onCollageSelected: () -> Unit,
@@ -2126,67 +1991,44 @@ private fun FloatingDockTabItem(
     tab: GalleryTab,
     selected: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "dock_tab_icon_scale"
-    )
-    val pillColor by animateColorAsState(
-        targetValue = if (selected) activeTheme.primaryAccent.copy(alpha = if (activeTheme.isLight) 0.14f else 0.22f) else Color.Transparent,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "dock_tab_pill_color"
-    )
     val contentTint by animateColorAsState(
         targetValue = if (selected) activeTheme.primaryAccent else activeTheme.textSecondary,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = tween(durationMillis = 160),
         label = "dock_tab_content_tint"
     )
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = pillColor,
+    Column(
         modifier = modifier
-            .height(50.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .height(56.dp)
             .clickable(onClick = onClick)
-            .testTag("nav_tab_${tab.name.lowercase()}")
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag("nav_tab_${tab.name.lowercase()}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = tab.label,
-                tint = contentTint,
-                modifier = Modifier
-                    .size(20.dp)
-                    .scale(iconScale)
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = tab.label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    letterSpacing = 0.1.sp
-                ),
-                color = contentTint,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = tab.label,
+            tint = contentTint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = tab.label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                letterSpacing = 0.1.sp
+            ),
+            color = contentTint,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
     }
 }
 

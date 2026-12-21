@@ -225,6 +225,12 @@ class GalleryRepository(
                     triggerMediaScannerOnPublicFolders()
                 }
 
+                if (!MediaStoreImageRepository.hasMediaReadPermission(context)) {
+                    // Never advance last_mediastore_sync_sec when permission is not granted.
+                    return@withLock 0
+                }
+                val hasFullPermission = MediaStoreImageRepository.hasFullMediaReadPermission(context)
+
                 val resolver = context.contentResolver
                 val prefs = context.getSharedPreferences("simple_gallery_prefs", Context.MODE_PRIVATE)
                 val deletedLocalPaths = prefs.getStringSet("deleted_local_photo_paths", emptySet()) ?: emptySet()
@@ -325,20 +331,44 @@ class GalleryRepository(
                         ?: (if (rawDataPath.isNotEmpty()) existingByRawPath[rawDataPath] else null)
 
                     if (existingMatch != null) {
-                        if (existingMatch.filePath != contentUriString) {
+                        val sizeChanged = record.sizeBytes > 0L && record.sizeBytes != existingMatch.sizeBytes
+                        val pathChanged = existingMatch.filePath != contentUriString
+                        val restoreTrashed = forceRescan && existingMatch.isTrashed
+                        if (pathChanged || restoreTrashed || sizeChanged || actualDeltaSync) {
                             photoDao.getPhotoById(existingMatch.id)?.let { full ->
-                                photoDao.updatePhoto(
-                                    full.copy(
-                                        filePath = contentUriString,
-                                        isTrashed = if (forceRescan) false else full.isTrashed
+                                val nextTitle = record.displayName.substringBeforeLast(".")
+                                    .replace("_", " ")
+                                    .replace("-", " ")
+                                    .ifBlank { full.title }
+                                val nextWidth = if (record.width > 0) record.width else full.width
+                                val nextHeight = if (record.height > 0) record.height else full.height
+                                val nextSize = if (record.sizeBytes > 0L) record.sizeBytes else full.sizeBytes
+                                val nextDate = if (record.dateTakenMillis > 0L) record.dateTakenMillis else full.dateTaken
+                                val nextAlbum = record.bucketName.ifBlank { full.albumName }
+                                val metadataChanged = pathChanged ||
+                                    restoreTrashed ||
+                                    nextSize != full.sizeBytes ||
+                                    nextWidth != full.width ||
+                                    nextHeight != full.height ||
+                                    nextDate != full.dateTaken ||
+                                    nextAlbum != full.albumName ||
+                                    nextTitle != full.title
+                                if (metadataChanged) {
+                                    photoDao.updatePhoto(
+                                        full.copy(
+                                            filePath = contentUriString,
+                                            title = nextTitle,
+                                            albumName = nextAlbum,
+                                            dateTaken = nextDate,
+                                            width = nextWidth,
+                                            height = nextHeight,
+                                            sizeBytes = nextSize,
+                                            isTrashed = if (forceRescan) false else full.isTrashed,
+                                            trashedAt = if (forceRescan) null else full.trashedAt
+                                        )
                                     )
-                                )
-                                totalAddedOrRepaired++
-                            }
-                        } else if (forceRescan && existingMatch.isTrashed) {
-                            photoDao.getPhotoById(existingMatch.id)?.let { full ->
-                                photoDao.updatePhoto(full.copy(isTrashed = false, trashedAt = null))
-                                totalAddedOrRepaired++
+                                    totalAddedOrRepaired++
+                                }
                             }
                         }
                         continue
@@ -600,6 +630,47 @@ class GalleryRepository(
                             description = "Automatically synced from device folder '$albumName'"
                         )
                     )
+                }
+
+                // Reconcile externally deleted MediaStore items safely (only when FULL read permission is granted).
+                // Preserves non-MediaStore local files, edited copies, Vault-locked items, and starter samples.
+                val lastReconcileSec = prefs.getLong("last_mediastore_reconcile_sec", 0L)
+                val shouldReconcile = hasFullPermission &&
+                    (forceRescan || !actualDeltaSync || (nowSec - lastReconcileSec) >= 20L)
+                if (shouldReconcile) {
+                    val liveImageIds = mediaStoreRepository.queryAllExternalImageIds()
+                    val liveVideoIds = mediaStoreRepository.queryAllExternalVideoIds()
+                    if (liveImageIds != null || liveVideoIds != null) {
+                        val staleIds = mutableListOf<Long>()
+                        val allForReconcile = photoDao.getAllPhotosOnce()
+                        for (row in allForReconcile) {
+                            if (row.isVaultLocked || PhotoImageProcessor.isStarterSamplePath(row.filePath)) {
+                                continue
+                            }
+                            if (row.filePath.startsWith("content://media/external/images/media/")) {
+                                val id = row.filePath.substringAfterLast('/').toLongOrNull()
+                                if (liveImageIds != null && id != null && id !in liveImageIds) {
+                                    staleIds.add(row.id)
+                                }
+                            } else if (row.filePath.startsWith("content://media/external/video/media/")) {
+                                val id = row.filePath.substringAfterLast('/').toLongOrNull()
+                                if (liveVideoIds != null && id != null && id !in liveVideoIds) {
+                                    staleIds.add(row.id)
+                                }
+                            }
+                        }
+                        if (staleIds.isNotEmpty()) {
+                            staleIds.chunked(400).forEach { chunk ->
+                                photoDao.deleteFaceTagsForPhotos(chunk)
+                                photoDao.deleteFaceEmbeddingsForPhotos(chunk)
+                                photoDao.deleteFaceIndexStatusForPhotos(chunk)
+                                photoDao.deleteFaceExclusionsForPhotos(chunk)
+                                photoDao.deletePhotoIntelligenceForPhotos(chunk)
+                                photoDao.deletePhotosByIds(chunk)
+                            }
+                        }
+                        prefs.edit().putLong("last_mediastore_reconcile_sec", nowSec).apply()
+                    }
                 }
 
                 prefs.edit().putLong("last_mediastore_sync_sec", nowSec).apply()

@@ -134,8 +134,8 @@ import com.example.data.MediaStoreImageRepository
 import com.example.data.PhotoEntity
 import com.example.data.PhotoImageProcessor
 import com.example.data.formatBytes
-import com.example.ui.theme.CompleteUiThemeSpec
-import com.example.ui.theme.LocalCompleteUiTheme
+import com.example.ui.theme.MinimalThemeSpec
+import com.example.ui.theme.LocalMinimalTheme
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
@@ -305,7 +305,7 @@ suspend fun deleteLocalMediaStoreImages(
 @Composable
 fun PhotoGalleryScreen(
     modifier: Modifier = Modifier,
-    activeTheme: CompleteUiThemeSpec = LocalCompleteUiTheme.current,
+    activeTheme: MinimalThemeSpec = LocalMinimalTheme.current,
     fallbackPhotos: List<PhotoEntity> = emptyList(),
     initialColumns: Int = 3,
     onBackClick: (() -> Unit)? = null,
@@ -1410,7 +1410,7 @@ fun PhotoGalleryScreen(
 @Composable
 private fun MediaStoreGridPhotoCard(
     item: MediaStorePhotoItem,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     isSelected: Boolean,
     isSelectionMode: Boolean,
     isCompact: Boolean,

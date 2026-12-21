@@ -107,20 +107,21 @@ import com.example.R
 import com.example.data.CropAspectRatio
 import com.example.data.PhotoEntity
 import com.example.data.PhotoImageProcessor
-import com.example.ui.theme.DarkroomCanvasBackground
-import com.example.ui.theme.DarkroomCardSurface
-import com.example.ui.theme.DarkroomControlSurface
-import com.example.ui.theme.DarkroomCoralAccent
-import com.example.ui.theme.DarkroomOnCoral
-import com.example.ui.theme.DarkroomOverlayScrim
-import com.example.ui.theme.DarkroomReadyGreen
-import com.example.ui.theme.DarkroomSubtleBorder
-import com.example.ui.theme.DarkroomTextPrimary
-import com.example.ui.theme.DarkroomTextSecondary
-import com.example.ui.theme.DarkroomTrackInactive
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val DarkroomCanvasBackground = Color(0xFF0E0E0F)
+private val DarkroomCardSurface = Color(0xFF171719)
+private val DarkroomControlSurface = Color(0xFF202023)
+private val DarkroomCoralAccent = Color(0xFFF5F5F5)
+private val DarkroomOnCoral = Color(0xFF111112)
+private val DarkroomOverlayScrim = Color(0xB80E0E0F)
+private val DarkroomReadyGreen = Color(0xFFB3B3B8)
+private val DarkroomSubtleBorder = Color(0xFF2C2C30)
+private val DarkroomTextPrimary = Color(0xFFF5F5F5)
+private val DarkroomTextSecondary = Color(0xFF9C9CA3)
+private val DarkroomTrackInactive = Color(0xFF3A3A40)
 
 /**
  * Minimal Darkroom & Color top bar: Cancel (left), Ready status pill (center), Save Copy (right).

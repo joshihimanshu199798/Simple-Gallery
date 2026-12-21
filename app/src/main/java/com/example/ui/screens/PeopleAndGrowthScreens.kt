@@ -98,7 +98,7 @@ import com.example.data.PersonClusterEntity
 import com.example.data.PhotoEntity
 import com.example.data.PhotoFaceTagEntity
 import com.example.data.PhotoImageProcessor
-import com.example.ui.theme.CompleteUiThemeSpec
+import com.example.ui.theme.MinimalThemeSpec
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -111,7 +111,7 @@ fun RichSearchOverlay(
     allPhotos: List<PhotoEntity>,
     personClusters: List<PersonClusterEntity>,
     faceTags: List<PhotoFaceTagEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onQueryChange: (String) -> Unit,
     onOpenPersonDetail: (PersonClusterEntity) -> Unit,
     onSelectQuickChipAndClose: (String) -> Unit,
@@ -425,7 +425,7 @@ fun RichSearchOverlay(
 fun PeopleDirectoryScreen(
     personClusters: List<PersonClusterEntity>,
     faceTags: List<PhotoFaceTagEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onOpenPersonDetail: (PersonClusterEntity) -> Unit,
     onClose: () -> Unit
 ) {
@@ -542,7 +542,7 @@ fun PersonDetailScreen(
     person: PersonClusterEntity,
     allPersons: List<PersonClusterEntity>,
     personPhotos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onBack: () -> Unit,
     onRenamePerson: (Long, String) -> Unit,
     onMergePerson: (Long, Long, String) -> Unit,
@@ -927,7 +927,7 @@ fun PersonDetailScreen(
 @Composable
 fun GrowthTimelineSetupBottomSheet(
     person: PersonClusterEntity,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onDismiss: () -> Unit,
     onConfirmSetup: (childName: String, birthDateMs: Long) -> Unit
 ) {
@@ -1095,7 +1095,7 @@ fun GrowthTimelineSetupBottomSheet(
 fun GrowthTimelineScreen(
     person: PersonClusterEntity,
     photos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onBack: () -> Unit,
     onPhotoClick: (PhotoEntity) -> Unit,
     onToggleMilestoneSticker: (PhotoEntity, String) -> Unit
@@ -1425,7 +1425,7 @@ private fun GrowthReelModal(
     childName: String,
     dobMs: Long,
     photos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onDismiss: () -> Unit
 ) {
     var index by remember { mutableIntStateOf(0) }
@@ -1582,7 +1582,7 @@ private fun ThenNowCompareModal(
     childName: String,
     dobMs: Long,
     photos: List<PhotoEntity>,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     onDismiss: () -> Unit
 ) {
     var thenIdx by remember { mutableIntStateOf(0) }
@@ -1638,7 +1638,7 @@ private fun ThenNowCompareModal(
                     tagLabel = "THEN",
                     ageLabel = GrowthAgeUtils.calculateAgeLabel(dobMs, thenPhoto.dateTaken),
                     photo = thenPhoto,
-                    accentColor = activeTheme.secondaryAccent,
+                    accentColor = activeTheme.textSecondary,
                     activeTheme = activeTheme,
                     modifier = Modifier.weight(1f)
                 )
@@ -1664,7 +1664,7 @@ private fun ThenNowCompareModal(
                         modifier = Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .border(if (selected) 2.5.dp else 1.dp, if (selected) activeTheme.secondaryAccent else activeTheme.borderStroke, RoundedCornerShape(10.dp))
+                            .border(if (selected) 2.dp else 0.5.dp, if (selected) activeTheme.primaryAccent else activeTheme.borderStroke, RoundedCornerShape(10.dp))
                             .clickable { thenIdx = i }
                     ) {
                         val thenThumbCtx = androidx.compose.ui.platform.LocalContext.current
@@ -1719,7 +1719,7 @@ private fun CompareAgeSlotCard(
     ageLabel: String,
     photo: PhotoEntity,
     accentColor: Color,
-    activeTheme: CompleteUiThemeSpec,
+    activeTheme: MinimalThemeSpec,
     modifier: Modifier = Modifier
 ) {
     Card(

@@ -168,7 +168,7 @@ import com.example.data.AlbumSummary
 import com.example.data.PhotoEntity
 import com.example.data.PhotoFilterPreset
 import com.example.data.PhotoImageProcessor
-import com.example.ui.theme.LocalCompleteUiTheme
+import com.example.ui.theme.LocalMinimalTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -360,7 +360,7 @@ fun rememberDetailedExifTelemetry(photo: PhotoEntity, readDiskExif: Boolean = fa
     return telemetry
 }
 
-private val StudioGold = Color(0xFF8B72FF) // Aurora Electric Violet viewer accent
+private val StudioGold = Color(0xFFF4F4F5)
 private val StudioEmerald = Color(0xFF3CCB96)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -410,8 +410,7 @@ fun PhotoLightboxScreen(
     faceTags: List<com.example.data.PhotoFaceTagEntity> = emptyList(),
     personClusters: List<com.example.data.PersonClusterEntity> = emptyList(),
     onStripExifAndShare: (PhotoEntity) -> Unit = onSharePhoto,
-    onOpenPersonDetail: (com.example.data.PersonClusterEntity) -> Unit = {},
-    onOpenAiMagic: ((PhotoEntity) -> Unit)? = null
+    onOpenPersonDetail: (com.example.data.PersonClusterEntity) -> Unit = {}
 ) {
     BackHandler { onClose() }
 
@@ -643,10 +642,16 @@ fun PhotoLightboxScreen(
             currentList.getOrNull(neighborIdx)?.let { neighbor ->
                 if (!neighbor.isVideo && neighbor.filePath.isNotBlank()) {
                     keepPaths.add(neighbor.filePath)
-                    val previewKey = coil.memory.MemoryCache.Key("preview_1440_${neighbor.filePath}")
+                    val version = "${neighbor.sizeBytes}_${neighbor.dateTaken}"
+                    val previewKey = coil.memory.MemoryCache.Key("preview_1440_${neighbor.filePath}_$version")
                     if (memCache?.get(previewKey) == null && !activePreloadDisposables.containsKey(neighbor.filePath)) {
                         activePreloadDisposables[neighbor.filePath] = loader.enqueue(
-                            PhotoImageProcessor.buildPreviewRequest(context, neighbor.filePath, maxDimensionPx = 1440)
+                            PhotoImageProcessor.buildPreviewRequest(
+                                context,
+                                neighbor.filePath,
+                                maxDimensionPx = 1440,
+                                cacheVersion = version
+                            )
                         )
                     }
                 }
@@ -683,15 +688,17 @@ fun PhotoLightboxScreen(
                 // Progressive resolution: 1440px instant preview first, upgrade to 2560px only when zoomed in
                 val isDeepZoom = targetPhoto.id == photo.id && targetZoom > 1.8f && targetPhoto.width > 1600
                 val requestedMaxDim = if (isDeepZoom) 2560 else 1440
-                val highResRequest = remember(targetPhoto.id, targetPhoto.filePath, requestedMaxDim) {
+                val cacheVersion = "${targetPhoto.sizeBytes}_${targetPhoto.dateTaken}"
+                val highResRequest = remember(targetPhoto.id, targetPhoto.filePath, cacheVersion, requestedMaxDim) {
                     val basePreviewKey = if (isDeepZoom) {
-                        coil.memory.MemoryCache.Key("preview_1440_${targetPhoto.filePath}")
+                        coil.memory.MemoryCache.Key("preview_1440_${targetPhoto.filePath}_$cacheVersion")
                     } else null
                     PhotoImageProcessor.buildPreviewRequest(
                         context = context,
                         pathOrUri = targetPhoto.filePath,
                         maxDimensionPx = requestedMaxDim,
-                        placeholderKeyOverride = basePreviewKey
+                        placeholderKeyOverride = basePreviewKey,
+                        cacheVersion = cacheVersion
                     )
                 }
 
@@ -1590,42 +1597,6 @@ fun PhotoLightboxScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (onOpenAiMagic != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = StudioGold.copy(alpha = 0.22f),
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            1.dp,
-                                            StudioGold.copy(alpha = 0.65f)
-                                        ),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable { onOpenAiMagic(photo) }
-                                            .testTag("lightbox_ai_magic_button")
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = "Open in AI Magic Studio",
-                                                tint = StudioGold,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Text(
-                                                text = "AI Magic",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 10.sp
-                                                ),
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                }
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = Color.White.copy(alpha = 0.10f),
@@ -2333,7 +2304,7 @@ private fun PhotoShrinkOptimizerBottomSheet(
     onDismiss: () -> Unit,
     onConfirmShrink: (scaleFactor: Float, jpegQuality: Int, replaceOriginal: Boolean) -> Unit
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     var selectedPresetIdx by remember { mutableIntStateOf(1) }
     var replaceOriginal by remember { mutableStateOf(false) }
 
@@ -2798,7 +2769,7 @@ fun ExifMetadataBottomSheet(
         focalLength: String
     ) -> Unit
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     val telemetry = rememberDetailedExifTelemetry(photo, readDiskExif = true)
 
     var isEditing by remember { mutableStateOf(false) }
@@ -3471,7 +3442,7 @@ private fun ExifDetailedMetricCard(
     secondaryDetail: String,
     modifier: Modifier = Modifier
 ) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = activeTheme.surfaceVariant.copy(alpha = 0.6f),
@@ -3525,7 +3496,7 @@ private fun ExifDetailedMetricCard(
 
 @Composable
 private fun ExifSpecBadge(label: String, value: String) {
-    val activeTheme = LocalCompleteUiTheme.current
+    val activeTheme = LocalMinimalTheme.current
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = activeTheme.surfaceVariant,
