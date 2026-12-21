@@ -54,6 +54,15 @@ interface PhotoDao {
     @Query("SELECT id, filePath, sizeBytes, isTrashed FROM photos")
     suspend fun getSyncIndexRowsOnce(): List<PhotoSyncIndexRow>
 
+    @Query("SELECT id, filePath, sizeBytes, isTrashed FROM photos WHERE filePath IN (:paths)")
+    suspend fun getSyncIndexRowsByPaths(paths: List<String>): List<PhotoSyncIndexRow>
+
+    @Query("SELECT id, filePath, isVaultLocked FROM photos")
+    suspend fun getReconcileRowsOnce(): List<PhotoReconcileRow>
+
+    @Query("SELECT id, dateTaken, filePath FROM photos WHERE isTrashed = 0 AND isVaultLocked = 0 AND isVideo = 0 ORDER BY dateTaken DESC")
+    suspend fun getNonVideoVisibleMetaOnce(): List<PhotoIndexMetaRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPhoto(photo: PhotoEntity): Long
 
@@ -235,6 +244,9 @@ interface PhotoDao {
     @Query("SELECT * FROM face_index_status")
     suspend fun getAllFaceIndexStatusOnce(): List<FaceIndexStatusEntity>
 
+    @Query("SELECT photoId, photoDateTaken, status, faceCount, modelId FROM face_index_status")
+    suspend fun getFaceIndexStatusMetaOnce(): List<FaceIndexStatusMetaRow>
+
     @Query("SELECT * FROM face_index_status WHERE photoId = :photoId LIMIT 1")
     suspend fun getFaceIndexStatus(photoId: Long): FaceIndexStatusEntity?
 
@@ -281,6 +293,9 @@ interface PhotoDao {
 
     @Query("SELECT * FROM photo_intelligence")
     suspend fun getAllPhotoIntelligenceOnce(): List<PhotoIntelligenceEntity>
+
+    @Query("SELECT photoId, dateTaken, modelId FROM photo_intelligence")
+    suspend fun getPhotoIntelligenceMetaOnce(): List<PhotoIntelMetaRow>
 
     @Query("SELECT * FROM photo_intelligence WHERE photoId IN (:ids)")
     suspend fun getPhotoIntelligenceForIds(ids: List<Long>): List<PhotoIntelligenceEntity>

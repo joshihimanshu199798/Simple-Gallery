@@ -210,114 +210,199 @@ class GalleryRepository(
     }
 
     /**
-     * Synchronizes device photos from MediaStore into the Room database.
-     * - On initial sync (or explicit forceRescan), performs a progressive scan that flushes the
-     *   first 24 photos immediately (<50ms) so the initial viewport renders right away, then inserts
-     *   remaining photos in large 300-row batches.
-     * - On subsequent app opens (`!forceRescan` when photos are already cached), performs an
-     *   ultra-fast delta query (`DATE_ADDED >= lastSyncSec OR DATE_MODIFIED >= lastSyncSec`)
-     *   so cached photos appear in 0ms without re-fetching all photos from start.
+     * Synchronizes device photos from MediaStore into the Room database with persistent
+     * version/generation checkpoints:
+     * - If indexed, permission scope unchanged, and MediaStore version + generation match the
+     *   saved checkpoint, returns immediately (~1ms) with 0 MediaStore rows scanned and 0 Room
+     *   rows reprocessed.
+     * - When MediaStore changed (new/edited media), runs an incremental delta query
+     *   (`GENERATION_MODIFIED > savedGen` on API 30+, timestamp fallback on older Android) and
+     *   looks up existing matches strictly via the indexed `filePath` column.
+     * - Full reconciliation (external deletion cleanup) runs ONLY when genuinely necessary:
+     *   first index, empty DB, permission scope change, MediaStore DB version change,
+     *   explicit force rescan, or detected count mismatch.
      */
     suspend fun syncDeviceMediaStorePhotos(forceRescan: Boolean = false): Int =
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
+                val syncStartNs = System.nanoTime()
                 if (forceRescan) {
                     triggerMediaScannerOnPublicFolders()
                 }
 
                 if (!MediaStoreImageRepository.hasMediaReadPermission(context)) {
-                    // Never advance last_mediastore_sync_sec when permission is not granted.
+                    // Never advance checkpoint when permission is not granted.
+                    val elapsedMs = (System.nanoTime() - syncStartNs) / 1_000_000L
+                    GalleryDiagnostics.recordSyncCompleted(
+                        reason = GalleryDiagnostics.SyncReason.PERMISSION_DENIED,
+                        durationMs = elapsedMs,
+                        didFullReconcile = false,
+                        mediaStoreRowsScanned = 0,
+                        roomRowsReprocessed = 0,
+                        newCount = 0,
+                        changedCount = 0,
+                        deletedCount = 0
+                    )
                     return@withLock 0
                 }
+
                 val hasFullPermission = MediaStoreImageRepository.hasFullMediaReadPermission(context)
+                val currentScope = MediaStoreImageRepository.getPermissionScope(context)
+                val currentVersion = MediaStoreImageRepository.getMediaStoreVersion(context) ?: ""
+                val currentGeneration = MediaStoreImageRepository.getMediaStoreGeneration(context)
 
                 val resolver = context.contentResolver
                 val prefs = context.getSharedPreferences("simple_gallery_prefs", Context.MODE_PRIVATE)
                 val deletedLocalPaths = prefs.getStringSet("deleted_local_photo_paths", emptySet()) ?: emptySet()
+
+                val indexCompleted = prefs.getBoolean("ms_index_completed", false)
+                val savedScope = prefs.getString("ms_checkpoint_permission_scope", "") ?: ""
+                val savedVersion = prefs.getString("ms_checkpoint_version", "") ?: ""
+                val savedGeneration = prefs.getLong("ms_checkpoint_generation", -1L)
                 val lastSyncSec = prefs.getLong("last_mediastore_sync_sec", 0L)
                 val nowSec = System.currentTimeMillis() / 1000L
 
-                val isDeltaSync = !forceRescan && lastSyncSec > 0L
-                val existingRows = photoDao.getSyncIndexRowsOnce()
-                val actualDeltaSync = isDeltaSync && existingRows.isNotEmpty()
+                val dbCount = photoDao.getTotalPhotoCount()
+                val versionChanged = savedVersion.isNotEmpty() && currentVersion.isNotEmpty() && savedVersion != currentVersion
+                val permissionChanged = savedScope.isNotEmpty() && savedScope != currentScope
 
-                val invalidExistingIds = existingRows
-                    .filterNot { row ->
-                        PhotoImageProcessor.isValidMediaFile(
-                            mimeType = null,
-                            fileNameOrPath = row.fileName.ifBlank { row.filePath }
+                val syncReason: GalleryDiagnostics.SyncReason = when {
+                    forceRescan -> GalleryDiagnostics.SyncReason.FORCE_RESCAN
+                    !indexCompleted -> GalleryDiagnostics.SyncReason.FIRST_INDEX
+                    dbCount == 0 -> GalleryDiagnostics.SyncReason.EMPTY_DB
+                    versionChanged -> GalleryDiagnostics.SyncReason.VERSION_CHANGED
+                    permissionChanged -> GalleryDiagnostics.SyncReason.PERMISSION_CHANGED
+                    currentGeneration >= 0L && savedGeneration >= 0L && currentGeneration == savedGeneration -> {
+                        // Fast-path no-op: MediaStore has not changed since our last checkpoint.
+                        val elapsedMs = (System.nanoTime() - syncStartNs) / 1_000_000L
+                        GalleryDiagnostics.recordSyncCompleted(
+                            reason = GalleryDiagnostics.SyncReason.CHECKPOINT_UNCHANGED,
+                            durationMs = elapsedMs,
+                            didFullReconcile = false,
+                            mediaStoreRowsScanned = 0,
+                            roomRowsReprocessed = 0,
+                            newCount = 0,
+                            changedCount = 0,
+                            deletedCount = 0
                         )
+                        return@withLock 0
                     }
-                    .map { it.id }
-                if (invalidExistingIds.isNotEmpty()) {
-                    photoDao.deletePhotosByIds(invalidExistingIds)
-                }
-                val validExistingRows = if (invalidExistingIds.isEmpty()) {
-                    existingRows
-                } else {
-                    val invalidSet = invalidExistingIds.toHashSet()
-                    existingRows.filterNot { it.id in invalidSet }
+                    currentGeneration >= 0L && savedGeneration >= 0L -> GalleryDiagnostics.SyncReason.GENERATION_DELTA
+                    else -> GalleryDiagnostics.SyncReason.TIMESTAMP_DELTA
                 }
 
-                // Only run full deduplication on initial sync or explicit rescan
-                val activeRows = if (!actualDeltaSync && validExistingRows.size > 1) {
-                    val seenKeys = HashMap<String, PhotoSyncIndexRow>(validExistingRows.size)
-                    val duplicateIdsToDelete = mutableListOf<Long>()
-                    for (row in validExistingRows) {
-                        val canonicalKey = "${row.fileName}:${row.sizeBytes}"
-                        val existing = seenKeys[canonicalKey]
-                        if (existing != null) {
-                            if (row.filePath.startsWith("content://") && !existing.filePath.startsWith("content://")) {
-                                duplicateIdsToDelete.add(existing.id)
-                                seenKeys[canonicalKey] = row
+                val isFullSync = syncReason == GalleryDiagnostics.SyncReason.FIRST_INDEX ||
+                    syncReason == GalleryDiagnostics.SyncReason.EMPTY_DB ||
+                    syncReason == GalleryDiagnostics.SyncReason.VERSION_CHANGED ||
+                    syncReason == GalleryDiagnostics.SyncReason.PERMISSION_CHANGED ||
+                    syncReason == GalleryDiagnostics.SyncReason.FORCE_RESCAN
+
+                val useGenerationDelta = !isFullSync && syncReason == GalleryDiagnostics.SyncReason.GENERATION_DELTA
+                val deltaThresholdSec = (lastSyncSec - 60L).coerceAtLeast(0L)
+
+                var scannedRowsCount = 0
+                var roomCheckedCount = 0
+                var newCount = 0
+                var changedCount = 0
+                var deletedCount = 0
+                var didFullReconcile = false
+
+                val scannedImages = mediaStoreRepository.scanDeviceImages(
+                    sinceTimestampSec = if (!isFullSync && !useGenerationDelta) deltaThresholdSec else null,
+                    afterGeneration = if (useGenerationDelta) savedGeneration else null,
+                    includePublicDirectoryFallback = false
+                )
+                scannedRowsCount += scannedImages.size
+
+                val existingPaths = HashSet<String>()
+                val existingByMediaId = HashMap<Long, PhotoSyncIndexRow>()
+                val existingByRawPath = HashMap<String, PhotoSyncIndexRow>()
+                val seenFileKeys = HashSet<String>()
+
+                if (isFullSync) {
+                    val existingRows = photoDao.getSyncIndexRowsOnce()
+                    roomCheckedCount += existingRows.size
+
+                    val invalidExistingIds = existingRows
+                        .filterNot { row ->
+                            PhotoImageProcessor.isValidMediaFile(
+                                mimeType = null,
+                                fileNameOrPath = row.fileName.ifBlank { row.filePath }
+                            )
+                        }
+                        .map { it.id }
+                    if (invalidExistingIds.isNotEmpty()) {
+                        invalidExistingIds.chunked(400).forEach { photoDao.deletePhotosByIds(it) }
+                        deletedCount += invalidExistingIds.size
+                    }
+                    val validExistingRows = if (invalidExistingIds.isEmpty()) {
+                        existingRows
+                    } else {
+                        val invalidSet = invalidExistingIds.toHashSet()
+                        existingRows.filterNot { it.id in invalidSet }
+                    }
+
+                    val activeRows = if (validExistingRows.size > 1) {
+                        val seenKeys = HashMap<String, PhotoSyncIndexRow>(validExistingRows.size)
+                        val duplicateIdsToDelete = mutableListOf<Long>()
+                        for (row in validExistingRows) {
+                            val canonicalKey = "${row.fileName}:${row.sizeBytes}"
+                            val existing = seenKeys[canonicalKey]
+                            if (existing != null) {
+                                if (row.filePath.startsWith("content://") && !existing.filePath.startsWith("content://")) {
+                                    duplicateIdsToDelete.add(existing.id)
+                                    seenKeys[canonicalKey] = row
+                                } else {
+                                    duplicateIdsToDelete.add(row.id)
+                                }
                             } else {
-                                duplicateIdsToDelete.add(row.id)
+                                seenKeys[canonicalKey] = row
                             }
-                        } else {
-                            seenKeys[canonicalKey] = row
+                        }
+                        if (duplicateIdsToDelete.isNotEmpty()) {
+                            duplicateIdsToDelete.chunked(400).forEach { photoDao.deletePhotosByIds(it) }
+                            deletedCount += duplicateIdsToDelete.size
+                        }
+                        seenKeys.values
+                    } else {
+                        validExistingRows
+                    }
+
+                    for (row in activeRows) {
+                        existingPaths.add(row.filePath)
+                        extractMediaIdFromPathOrUri(row.filePath)?.let { id ->
+                            existingByMediaId[id] = row
+                        }
+                        if (!row.filePath.startsWith("content://")) {
+                            existingByRawPath[row.filePath] = row
                         }
                     }
-                    if (duplicateIdsToDelete.isNotEmpty()) {
-                        photoDao.deletePhotosByIds(duplicateIdsToDelete)
+                } else if (scannedImages.isNotEmpty()) {
+                    // Indexed O(k log N) lookup strictly for candidate changed/new MediaStore records.
+                    val candidatePaths = ArrayList<String>(scannedImages.size * 2)
+                    for (rec in scannedImages) {
+                        candidatePaths.add(rec.displayPath)
+                        if (rec.rawFilePath.isNotEmpty()) candidatePaths.add(rec.rawFilePath)
                     }
-                    seenKeys.values
-                } else {
-                    validExistingRows
+                    candidatePaths.distinct().chunked(400).forEach { chunk ->
+                        val matched = photoDao.getSyncIndexRowsByPaths(chunk)
+                        roomCheckedCount += matched.size
+                        for (row in matched) {
+                            existingPaths.add(row.filePath)
+                            extractMediaIdFromPathOrUri(row.filePath)?.let { id ->
+                                existingByMediaId[id] = row
+                            }
+                            if (!row.filePath.startsWith("content://")) {
+                                existingByRawPath[row.filePath] = row
+                            }
+                        }
+                    }
                 }
 
-                val existingPaths = HashSet<String>(activeRows.size * 2)
-                val existingByMediaId = HashMap<Long, PhotoSyncIndexRow>(activeRows.size)
-                val existingByRawPath = HashMap<String, PhotoSyncIndexRow>()
-
-                for (row in activeRows) {
-                    existingPaths.add(row.filePath)
-                    extractMediaIdFromPathOrUri(row.filePath)?.let { id ->
-                        existingByMediaId[id] = row
-                    }
-                    if (!row.filePath.startsWith("content://")) {
-                        existingByRawPath[row.filePath] = row
-                    }
-                }
-
-                val deltaThresholdSec = (lastSyncSec - 60L).coerceAtLeast(0L)
-                val selectionArgs = if (actualDeltaSync) {
-                    val threshold = deltaThresholdSec.toString()
-                    arrayOf(threshold, threshold)
-                } else {
-                    null
-                }
-
-                var totalAddedOrRepaired = 0
-                var firstBatchFlushed = existingRows.isNotEmpty()
+                var firstBatchFlushed = dbCount > 0
                 val pendingInsertBatch = ArrayList<PhotoEntity>(620)
                 val discoveredAlbums = HashSet<String>()
                 val seenMediaIds = HashSet<Long>()
-                val seenFileKeys = HashSet<String>()
-
-                val scannedImages = mediaStoreRepository.scanDeviceImages(
-                    sinceTimestampSec = if (actualDeltaSync) deltaThresholdSec else null,
-                    includePublicDirectoryFallback = false
-                )
 
                 for (record in scannedImages) {
                     val mediaId = record.mediaId
@@ -334,7 +419,7 @@ class GalleryRepository(
                         val sizeChanged = record.sizeBytes > 0L && record.sizeBytes != existingMatch.sizeBytes
                         val pathChanged = existingMatch.filePath != contentUriString
                         val restoreTrashed = forceRescan && existingMatch.isTrashed
-                        if (pathChanged || restoreTrashed || sizeChanged || actualDeltaSync) {
+                        if (pathChanged || restoreTrashed || sizeChanged || !isFullSync) {
                             photoDao.getPhotoById(existingMatch.id)?.let { full ->
                                 val nextTitle = record.displayName.substringBeforeLast(".")
                                     .replace("_", " ")
@@ -367,7 +452,7 @@ class GalleryRepository(
                                             trashedAt = if (forceRescan) null else full.trashedAt
                                         )
                                     )
-                                    totalAddedOrRepaired++
+                                    changedCount++
                                 }
                             }
                         }
@@ -418,10 +503,10 @@ class GalleryRepository(
                             isVideo = isVideoItem
                         )
                     )
-                    totalAddedOrRepaired++
+                    newCount++
 
-                    // Flush the first 24 photos immediately so the first screen appears in <50ms,
-                    // then flush in large 600-item chunks to halve Room Flow re-emissions on huge libraries
+                    // Flush the first 24 photos immediately so first-install viewport appears fast,
+                    // then flush in large 600-item chunks to halve Room Flow re-emissions.
                     val batchLimit = if (!firstBatchFlushed) 24 else 600
                     if (pendingInsertBatch.size >= batchLimit) {
                         firstBatchFlushed = true
@@ -430,7 +515,7 @@ class GalleryRepository(
                     }
                 }
 
-                // Also safely query accessible device videos via MediaStore.Video.Media when permitted
+                // Incrementally query accessible device videos via MediaStore.Video.Media
                 try {
                     val videoProjection = arrayOf(
                         MediaStore.Video.Media._ID,
@@ -446,14 +531,28 @@ class GalleryRepository(
                         MediaStore.Video.Media.DURATION,
                         MediaStore.Video.Media.DATA
                     )
-                    val videoSelection = if (actualDeltaSync) {
-                        "${MediaStore.Video.Media.DATE_ADDED} >= ? OR ${MediaStore.Video.Media.DATE_MODIFIED} >= ?"
-                    } else null
+                    val videoSelection = when {
+                        useGenerationDelta && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                            "${MediaStore.MediaColumns.GENERATION_MODIFIED} > ?"
+                        !isFullSync ->
+                            "${MediaStore.Video.Media.DATE_ADDED} >= ? OR ${MediaStore.Video.Media.DATE_MODIFIED} >= ?"
+                        else -> null
+                    }
+                    val videoSelectionArgs = when {
+                        useGenerationDelta && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                            arrayOf(savedGeneration.toString())
+                        !isFullSync -> {
+                            val t = deltaThresholdSec.toString()
+                            arrayOf(t, t)
+                        }
+                        else -> null
+                    }
+                    val pendingVideoCandidates = ArrayList<Pair<String, PhotoEntity>>()
                     resolver.query(
                         MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                         videoProjection,
                         videoSelection,
-                        selectionArgs,
+                        videoSelectionArgs,
                         "${MediaStore.Video.Media.DATE_ADDED} DESC"
                     )?.use { vc ->
                         val idCol = vc.getColumnIndex(MediaStore.Video.Media._ID)
@@ -471,6 +570,7 @@ class GalleryRepository(
                         val dataCol = vc.getColumnIndex(MediaStore.Video.Media.DATA)
 
                         while (vc.moveToNext()) {
+                            scannedRowsCount++
                             val mediaId = if (!vc.isNull(idCol)) vc.getLong(idCol) else continue
                             val videoUri = ContentUris.withAppendedId(
                                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
@@ -505,26 +605,19 @@ class GalleryRepository(
                             val rawDateTaken = if (dateTakenCol >= 0 && !vc.isNull(dateTakenCol)) vc.getLong(dateTakenCol) else 0L
                             val rawDateAdded = if (dateAddedCol >= 0 && !vc.isNull(dateAddedCol)) vc.getLong(dateAddedCol) else 0L
                             val rawDateMod = if (dateModCol >= 0 && !vc.isNull(dateModCol)) vc.getLong(dateModCol) else 0L
-                            val dateTakenMs = when {
-                                rawDateTaken > 1_000_000_000_000L -> rawDateTaken
-                                rawDateTaken > 0L -> rawDateTaken * 1000L
-                                rawDateAdded > 1_000_000_000_000L -> rawDateAdded
-                                rawDateAdded > 0L -> rawDateAdded * 1000L
-                                rawDateMod > 1_000_000_000_000L -> rawDateMod
-                                rawDateMod > 0L -> rawDateMod * 1000L
-                                else -> System.currentTimeMillis()
-                            }
+                            val dateTakenMs = MediaStoreImageRepository.normalizeTimestampMillis(
+                                primary = rawDateTaken,
+                                fallback1 = rawDateAdded,
+                                fallback2 = rawDateMod
+                            )
                             val w = (if (widthCol >= 0 && !vc.isNull(widthCol)) vc.getInt(widthCol) else 0).takeIf { it > 0 } ?: 1080
                             val h = (if (heightCol >= 0 && !vc.isNull(heightCol)) vc.getInt(heightCol) else 0).takeIf { it > 0 } ?: 1920
                             val sizeBytes = (if (sizeCol >= 0 && !vc.isNull(sizeCol)) vc.getLong(sizeCol) else 0L).takeIf { it > 0L } ?: 1_200_000L
                             val durationMs = (if (durationCol >= 0 && !vc.isNull(durationCol)) vc.getLong(durationCol) else 0L).coerceAtLeast(1000L)
                             val cleanTitle = displayName.substringBeforeLast(".").replace("_", " ").replace("-", " ").ifBlank { "Video $mediaId" }
 
-                            discoveredAlbums.add(bucketName)
-                            existingPaths.add(videoUri)
-                            seenFileKeys.add("$displayName:$sizeBytes")
-                            pendingInsertBatch.add(
-                                PhotoEntity(
+                            pendingVideoCandidates.add(
+                                videoUri to PhotoEntity(
                                     title = cleanTitle,
                                     filePath = videoUri,
                                     albumName = bucketName,
@@ -540,7 +633,26 @@ class GalleryRepository(
                                     durationMs = durationMs
                                 )
                             )
-                            totalAddedOrRepaired++
+                        }
+                    }
+                    if (pendingVideoCandidates.isNotEmpty()) {
+                        val existingVideoSet = if (isFullSync) {
+                            existingPaths
+                        } else {
+                            val found = HashSet<String>()
+                            pendingVideoCandidates.map { it.first }.chunked(400).forEach { chunk ->
+                                val rows = photoDao.getSyncIndexRowsByPaths(chunk)
+                                roomCheckedCount += rows.size
+                                rows.forEach { found.add(it.filePath) }
+                            }
+                            found
+                        }
+                        for ((videoUri, entity) in pendingVideoCandidates) {
+                            if (videoUri in existingVideoSet) continue
+                            discoveredAlbums.add(entity.albumName)
+                            existingPaths.add(videoUri)
+                            pendingInsertBatch.add(entity)
+                            newCount++
                             if (pendingInsertBatch.size >= 300) {
                                 firstBatchFlushed = true
                                 photoDao.insertPhotos(pendingInsertBatch.toList())
@@ -552,8 +664,8 @@ class GalleryRepository(
                 } catch (_: Exception) {
                 }
 
-                // Fallback directory walk ONLY when MediaStore returned zero items and DB is empty
-                if (!actualDeltaSync && seenMediaIds.isEmpty() && validExistingRows.isEmpty()) {
+                // Fallback directory walk ONLY on first install when MediaStore returned zero items and DB is empty
+                if (isFullSync && seenMediaIds.isEmpty() && dbCount == 0 && pendingInsertBatch.isEmpty()) {
                     val publicDirsToScan = listOfNotNull(
                         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
                         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
@@ -609,7 +721,7 @@ class GalleryRepository(
                                                     tags = "$folderName,Device"
                                                 )
                                             )
-                                            totalAddedOrRepaired++
+                                            newCount++
                                         }
                                     }
                                 }
@@ -632,18 +744,26 @@ class GalleryRepository(
                     )
                 }
 
-                // Reconcile externally deleted MediaStore items safely (only when FULL read permission is granted).
-                // Preserves non-MediaStore local files, edited copies, Vault-locked items, and starter samples.
-                val lastReconcileSec = prefs.getLong("last_mediastore_reconcile_sec", 0L)
-                val shouldReconcile = hasFullPermission &&
-                    (forceRescan || !actualDeltaSync || (nowSec - lastReconcileSec) >= 20L)
-                if (shouldReconcile) {
+                // Reconcile externally deleted MediaStore rows ONLY when genuinely needed:
+                // full sync (first index/force/version change/permission change) OR when a cheap
+                // MediaStore COUNT(_ID) check shows fewer items than our tracked database.
+                val needsReconcile = hasFullPermission && when {
+                    isFullSync -> true
+                    else -> {
+                        val msCount = mediaStoreRepository.queryTotalExternalMediaCount()
+                        val updatedDbCount = photoDao.getTotalPhotoCount()
+                        msCount != null && msCount < updatedDbCount
+                    }
+                }
+                if (needsReconcile) {
+                    didFullReconcile = true
                     val liveImageIds = mediaStoreRepository.queryAllExternalImageIds()
                     val liveVideoIds = mediaStoreRepository.queryAllExternalVideoIds()
                     if (liveImageIds != null || liveVideoIds != null) {
                         val staleIds = mutableListOf<Long>()
-                        val allForReconcile = photoDao.getAllPhotosOnce()
-                        for (row in allForReconcile) {
+                        val reconcileRows = photoDao.getReconcileRowsOnce()
+                        roomCheckedCount += reconcileRows.size
+                        for (row in reconcileRows) {
                             if (row.isVaultLocked || PhotoImageProcessor.isStarterSamplePath(row.filePath)) {
                                 continue
                             }
@@ -668,13 +788,40 @@ class GalleryRepository(
                                 photoDao.deletePhotoIntelligenceForPhotos(chunk)
                                 photoDao.deletePhotosByIds(chunk)
                             }
+                            deletedCount += staleIds.size
                         }
                         prefs.edit().putLong("last_mediastore_reconcile_sec", nowSec).apply()
                     }
                 }
 
-                prefs.edit().putLong("last_mediastore_sync_sec", nowSec).apply()
-                totalAddedOrRepaired
+                // Commit reliable persistent checkpoint only after sync succeeds
+                val postSyncGeneration = MediaStoreImageRepository.getMediaStoreGeneration(context)
+                    .takeIf { it >= 0L } ?: currentGeneration
+                prefs.edit()
+                    .putBoolean("ms_index_completed", true)
+                    .putString("ms_checkpoint_permission_scope", currentScope)
+                    .putString("ms_checkpoint_version", currentVersion)
+                    .putLong("ms_checkpoint_generation", postSyncGeneration)
+                    .putLong("last_mediastore_sync_sec", nowSec)
+                    .apply()
+
+                val finalReason = if (!isFullSync && didFullReconcile) {
+                    GalleryDiagnostics.SyncReason.COUNT_MISMATCH_RECONCILE
+                } else {
+                    syncReason
+                }
+                val elapsedMs = (System.nanoTime() - syncStartNs) / 1_000_000L
+                GalleryDiagnostics.recordSyncCompleted(
+                    reason = finalReason,
+                    durationMs = elapsedMs,
+                    didFullReconcile = didFullReconcile,
+                    mediaStoreRowsScanned = scannedRowsCount,
+                    roomRowsReprocessed = roomCheckedCount,
+                    newCount = newCount,
+                    changedCount = changedCount,
+                    deletedCount = deletedCount
+                )
+                newCount + changedCount
             }
         }
 

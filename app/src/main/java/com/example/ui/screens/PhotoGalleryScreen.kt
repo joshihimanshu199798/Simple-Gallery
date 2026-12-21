@@ -1437,8 +1437,17 @@ private fun MediaStoreGridPhotoCard(
 
     val context = LocalContext.current
     val thumbPx = if (isCompact) 200 else 260
-    val thumbnailRequest = remember(item.id, item.contentUri, item.sizeBytes, thumbPx) {
-        PhotoImageProcessor.buildThumbnailRequest(context, item.contentUri.toString(), thumbPx, thumbPx)
+    val cacheVersion = remember(item.sizeBytes, item.dateTakenMillis) {
+        "${item.sizeBytes}_${item.dateTakenMillis}"
+    }
+    val thumbnailRequest = remember(item.id, item.contentUri, cacheVersion, thumbPx) {
+        PhotoImageProcessor.buildThumbnailRequest(
+            context,
+            item.contentUri.toString(),
+            thumbPx,
+            thumbPx,
+            cacheVersion = cacheVersion
+        )
     }
 
     Card(

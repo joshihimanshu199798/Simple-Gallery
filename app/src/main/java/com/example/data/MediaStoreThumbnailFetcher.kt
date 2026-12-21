@@ -13,36 +13,74 @@ import android.os.CancellationSignal
 import android.provider.MediaStore
 import android.util.Size
 import coil.ImageLoader
+import coil.annotation.ExperimentalCoilApi
 import coil.decode.DataSource
+import coil.decode.ImageSource
 import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
+import coil.fetch.SourceResult
 import coil.request.Options
 import coil.size.pxOrElse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
+import okio.buffer
+import okio.source
+import java.io.File
 import kotlin.math.max
 
 /**
- * Hardware-accelerated Coil [Fetcher] for Android MediaStore image/video thumbnails.
+ * Hardware-accelerated Coil [Fetcher] for Android MediaStore image/video thumbnails
+ * with **true persistent DiskCache read & write**.
  *
- * - On Android 10+ (API 29+), reads OS-cached/EXIF thumbnails via [ContentResolver.loadThumbnail]
- *   with cooperative [CancellationSignal] so items scrolled out of view cancel immediately.
- * - Falls back to subsampled RGB_565 decoding with EXIF orientation normalization so rotated
- *   photographs never appear sideways.
- * - Delegates in-memory caching exclusively to Coil's [coil.memory.MemoryCache] using unified
- *   tier keys (`thumb_160_*` / `thumb_220_*`), eliminating double-caching of Bitmaps in RAM.
+ * Previously, returning [DrawableResult] bypassed Coil's DiskCache completely, causing
+ * every cold start / process death to repeat OS binder IPC and bitmap decoding.
+ *
+ * Now:
+ * 1. Checks Coil's persistent [coil.disk.DiskCache] first using the stable versioned `diskCacheKey`.
+ *    On cache hit, returns [SourceResult] immediately from disk with zero MediaStore IPC.
+ * 2. On miss, reads Android 10+ OS-cached thumbnails via [ContentResolver.loadThumbnail]
+ *    (with cooperative [CancellationSignal]) or falls back to subsampled EXIF-aware RGB_565 decode.
+ * 3. Persists the fetched thumbnail into Coil's DiskCache (JPEG q82, ~4-12 KB) so subsequent
+ *    launches and process restarts load instantaneously from persistent disk storage.
  */
+@OptIn(ExperimentalCoilApi::class)
 class MediaStoreThumbnailFetcher(
     private val context: Context,
     private val uri: Uri,
     private val targetWidth: Int,
-    private val targetHeight: Int
+    private val targetHeight: Int,
+    private val diskCacheKey: String,
+    private val imageLoader: ImageLoader,
+    private val readDiskCache: Boolean,
+    private val writeDiskCache: Boolean
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
-        // 1. Android 10+ hardware-accelerated OS thumbnail lookup (~1-3ms)
+        val diskCache = imageLoader.diskCache
+
+        // 1. Persistent disk cache lookup (survives process death & app restart)
+        if (readDiskCache && diskCache != null) {
+            val snapshot = runCatching { diskCache.openSnapshot(diskCacheKey) }.getOrNull()
+            if (snapshot != null) {
+                GalleryDiagnostics.recordThumbnailDiskHit()
+                return SourceResult(
+                    source = ImageSource(
+                        file = snapshot.data,
+                        diskCacheKey = diskCacheKey,
+                        closeable = snapshot
+                    ),
+                    mimeType = "image/jpeg",
+                    dataSource = DataSource.DISK
+                )
+            }
+        }
+
+        GalleryDiagnostics.recordThumbnailMiss()
+
+        // 2. Android 10+ hardware-accelerated OS thumbnail lookup (~1-3ms)
+        var bitmap: Bitmap? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val cancelSignal = CancellationSignal()
             val handle = currentCoroutineContext().job.invokeOnCompletion { cause ->
@@ -57,11 +95,7 @@ class MediaStoreThumbnailFetcher(
                     cancelSignal
                 )
                 if (!osThumb.isRecycled && osThumb.width > 0 && osThumb.height > 0) {
-                    return DrawableResult(
-                        drawable = BitmapDrawable(context.resources, osThumb),
-                        isSampled = true,
-                        dataSource = DataSource.DISK
-                    )
+                    bitmap = osThumb
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -72,13 +106,49 @@ class MediaStoreThumbnailFetcher(
             }
         }
 
-        // 2. Fast subsampled RGB_565 fallback decode with EXIF orientation correction
-        val decoded = decodeFastSampledThumbnail(context, uri, targetWidth, targetHeight) ?: return null
+        // 3. Fast subsampled RGB_565 fallback decode with EXIF orientation correction
+        if (bitmap == null) {
+            bitmap = decodeFastSampledThumbnail(context, uri, targetWidth, targetHeight) ?: return null
+        }
+
+        // 4. Persist fetched thumbnail to Coil's DiskCache so future launches never re-decode
+        if (writeDiskCache && diskCache != null && !bitmap.isRecycled) {
+            persistToDiskCache(diskCache, diskCacheKey, bitmap)
+        }
+
         return DrawableResult(
-            drawable = BitmapDrawable(context.resources, decoded),
+            drawable = BitmapDrawable(context.resources, bitmap),
             isSampled = true,
             dataSource = DataSource.DISK
         )
+    }
+
+    private fun persistToDiskCache(
+        diskCache: coil.disk.DiskCache,
+        key: String,
+        bitmap: Bitmap
+    ) {
+        val editor = runCatching { diskCache.openEditor(key) }.getOrNull() ?: return
+        var committed = false
+        try {
+            val outFile = editor.data.toFile()
+            outFile.outputStream().buffered().use { stream ->
+                val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)
+                stream.flush()
+                if (!ok) {
+                    editor.abort()
+                    return
+                }
+            }
+            editor.commit()
+            committed = true
+        } catch (_: Throwable) {
+            // Do not crash rendering if disk is full or transiently unavailable
+        } finally {
+            if (!committed) {
+                runCatching { editor.abort() }
+            }
+        }
     }
 
     private fun decodeFastSampledThumbnail(
@@ -153,6 +223,12 @@ class MediaStoreThumbnailFetcher(
                 bitmap
             }
         }
+
+        internal fun resolveDiskCacheKey(uri: Uri, targetWidth: Int, targetHeight: Int, explicitKey: String?): String {
+            if (!explicitKey.isNullOrBlank()) return explicitKey
+            val tier = if (maxOf(targetWidth, targetHeight) <= 180) 160 else 220
+            return "thumb_${tier}_$uri"
+        }
     }
 
     class Factory(private val context: Context) : Fetcher.Factory<Uri> {
@@ -167,11 +243,19 @@ class MediaStoreThumbnailFetcher(
             // Full-resolution lightbox & export requests decode the full image directly.
             if (width > 320 || height > 320) return null
 
+            val clampedW = width.coerceIn(120, 320)
+            val clampedH = height.coerceIn(120, 320)
+            val resolvedKey = resolveDiskCacheKey(data, clampedW, clampedH, options.diskCacheKey)
+
             return MediaStoreThumbnailFetcher(
                 context = context.applicationContext,
                 uri = data,
-                targetWidth = width.coerceIn(120, 320),
-                targetHeight = height.coerceIn(120, 320)
+                targetWidth = clampedW,
+                targetHeight = clampedH,
+                diskCacheKey = resolvedKey,
+                imageLoader = imageLoader,
+                readDiskCache = options.diskCachePolicy.readEnabled,
+                writeDiskCache = options.diskCachePolicy.writeEnabled
             )
         }
     }

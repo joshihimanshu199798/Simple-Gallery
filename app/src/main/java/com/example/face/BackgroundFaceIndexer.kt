@@ -107,43 +107,50 @@ class BackgroundFaceIndexer(
             maybeProvisionFreeFaceModelOnWifi()
 
             // One-time cleanup: ensure any legacy pet clusters never resurface
-            photoDao.deletePetClusters()
+            val prefs = appContext.getSharedPreferences("simple_gallery_prefs", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("pet_clusters_cleaned_v1", false)) {
+                photoDao.deletePetClusters()
+                prefs.edit().putBoolean("pet_clusters_cleaned_v1", true).apply()
+            }
 
             val activeModelId = FaceEmbeddingEngine.resolveActiveModelId(appContext)
-            val allPhotos = photoDao.getVisiblePhotosOnce()
-                .filter { !it.isVideo && !it.mimeType.startsWith("video/", ignoreCase = true) }
+            val allPhotoMeta = photoDao.getNonVideoVisibleMetaOnce()
 
-            if (allPhotos.isEmpty()) {
+            if (allPhotoMeta.isEmpty()) {
                 _uiState.value = FaceIndexingUiState(activeModelId = activeModelId)
                 return@withContext 0
             }
 
-            val statusesByPhoto = photoDao.getAllFaceIndexStatusOnce().associateBy { it.photoId }
-            val existingPersons = photoDao.getActivePersonsOnce()
+            val statusesByPhoto = photoDao.getFaceIndexStatusMetaOnce().associateBy { it.photoId }
 
             // Determine photos requiring indexing:
             // - Never indexed yet
+            // - Modified since last face index (dateTaken changed)
             // - Marked RETRY after interruption / memory pressure
             // - Previously indexed with fallback descriptor when a real neural SFace model is now ready
-            val pendingPhotos = allPhotos.filter { photo ->
-                val status = statusesByPhoto[photo.id]
-                when {
-                    status == null -> true
-                    status.status == "RETRY" -> true
-                    status.status == "DONE" &&
-                        activeModelId != FaceEmbeddingEngine.MODEL_LOCAL_FALLBACK &&
-                        status.modelId == FaceEmbeddingEngine.MODEL_LOCAL_FALLBACK &&
-                        status.faceCount > 0 -> true
-                    else -> false
+            val pendingIds = allPhotoMeta.asSequence()
+                .filter { meta ->
+                    val status = statusesByPhoto[meta.id]
+                    when {
+                        status == null -> true
+                        status.status == "RETRY" -> true
+                        status.photoDateTaken != meta.dateTaken -> true
+                        status.status == "DONE" &&
+                            activeModelId != FaceEmbeddingEngine.MODEL_LOCAL_FALLBACK &&
+                            status.modelId == FaceEmbeddingEngine.MODEL_LOCAL_FALLBACK &&
+                            status.faceCount > 0 -> true
+                        else -> false
+                    }
                 }
-            }
+                .map { it.id }
+                .toList()
 
-            if (pendingPhotos.isEmpty()) {
+            if (pendingIds.isEmpty()) {
                 _uiState.value = FaceIndexingUiState(
                     isScanning = false,
                     isInitialScan = false,
-                    processedCount = allPhotos.size,
-                    totalCount = allPhotos.size,
+                    processedCount = allPhotoMeta.size,
+                    totalCount = allPhotoMeta.size,
                     activeModelId = activeModelId
                 )
                 return@withContext 0
@@ -154,6 +161,12 @@ class BackgroundFaceIndexer(
                 return@withContext 0
             }
 
+            val pendingPhotos = ArrayList<com.example.data.PhotoEntity>(pendingIds.size)
+            pendingIds.chunked(400).forEach { chunk ->
+                pendingPhotos.addAll(photoDao.getPhotosByIds(chunk))
+            }
+
+            val existingPersons = photoDao.getActivePersonsOnce()
             val isInitialScan = existingPersons.isEmpty() && statusesByPhoto.isEmpty()
             _uiState.value = FaceIndexingUiState(
                 isScanning = true,
@@ -216,6 +229,7 @@ class BackgroundFaceIndexer(
                     totalCount = pendingPhotos.size,
                     activeModelId = activeModelId
                 )
+                com.example.data.GalleryDiagnostics.recordFaceJobRun(pendingPhotos.size, newlyIndexed)
             }
 
             newlyIndexed

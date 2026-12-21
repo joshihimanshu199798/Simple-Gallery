@@ -14,7 +14,8 @@ import kotlin.math.roundToInt
         Index(value = ["isTrashed", "isVaultLocked", "dateTaken"]),
         Index(value = ["albumName"]),
         Index(value = ["isFavorite"]),
-        Index(value = ["isVideo"])
+        Index(value = ["isVideo"]),
+        Index(value = ["filePath"])
     ]
 )
 data class PhotoEntity(
@@ -279,6 +280,36 @@ data class PhotoSyncIndexRow(
     val fileName: String
         get() = filePath.substringAfterLast('/')
 }
+
+/** Ultra-lightweight projection for deletion reconciliation (avoids loading notes/EXIF/tags). */
+data class PhotoReconcileRow(
+    val id: Long,
+    val filePath: String,
+    val isVaultLocked: Boolean
+)
+
+/** Ultra-lightweight projection for checking pending AI/face indexing without loading full rows. */
+data class PhotoIndexMetaRow(
+    val id: Long,
+    val dateTaken: Long,
+    val filePath: String
+)
+
+/** Lightweight AI metadata projection excluding visualEmbeddingBlob BLOBs. */
+data class PhotoIntelMetaRow(
+    val photoId: Long,
+    val dateTaken: Long,
+    val modelId: String
+)
+
+/** Lightweight face index status projection. */
+data class FaceIndexStatusMetaRow(
+    val photoId: Long,
+    val photoDateTaken: Long,
+    val status: String,
+    val faceCount: Int,
+    val modelId: String
+)
 
 @Entity(tableName = "custom_albums")
 data class CustomAlbumEntity(

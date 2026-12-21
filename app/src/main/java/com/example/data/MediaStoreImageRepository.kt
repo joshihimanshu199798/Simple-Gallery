@@ -174,6 +174,7 @@ class MediaStoreImageRepository(
      */
     suspend fun scanDeviceImages(
         sinceTimestampSec: Long? = null,
+        afterGeneration: Long? = null,
         includePublicDirectoryFallback: Boolean = false
     ): List<DeviceImageRecord> = withContext(ioDispatcher) {
         val deletedLocalPaths = readDeletedPathSet()
@@ -208,7 +209,12 @@ class MediaStoreImageRepository(
             MediaStore.Images.Media.MIME_TYPE
         )
 
-        val queryUris = if (sinceTimestampSec != null) {
+        val useGenerationQuery = afterGeneration != null &&
+            afterGeneration >= 0L &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val isIncremental = useGenerationQuery || sinceTimestampSec != null
+
+        val queryUris = if (isIncremental) {
             listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
         } else {
             buildList {
@@ -225,16 +231,18 @@ class MediaStoreImageRepository(
             }
         }
 
-        val selection = if (sinceTimestampSec != null) {
-            "${MediaStore.Images.Media.DATE_ADDED} >= ? OR ${MediaStore.Images.Media.DATE_MODIFIED} >= ?"
-        } else {
-            null
+        val selection = when {
+            useGenerationQuery -> "${MediaStore.MediaColumns.GENERATION_MODIFIED} > ?"
+            sinceTimestampSec != null -> "${MediaStore.Images.Media.DATE_ADDED} >= ? OR ${MediaStore.Images.Media.DATE_MODIFIED} >= ?"
+            else -> null
         }
-        val selectionArgs = if (sinceTimestampSec != null) {
-            val threshold = sinceTimestampSec.coerceAtLeast(0L).toString()
-            arrayOf(threshold, threshold)
-        } else {
-            null
+        val selectionArgs = when {
+            useGenerationQuery -> arrayOf(afterGeneration!!.toString())
+            sinceTimestampSec != null -> {
+                val threshold = sinceTimestampSec.coerceAtLeast(0L).toString()
+                arrayOf(threshold, threshold)
+            }
+            else -> null
         }
 
         val results = ArrayList<DeviceImageRecord>(256)
@@ -561,9 +569,66 @@ class MediaStoreImageRepository(
         }
     }
 
+    /**
+     * Lightweight query returning the total count of external images + videos visible in MediaStore,
+     * used to detect external deletions without pulling all IDs on every launch.
+     */
+    suspend fun queryTotalExternalMediaCount(): Int? = withContext(ioDispatcher) {
+        if (!hasFullMediaReadPermission(appContext)) return@withContext null
+        try {
+            val imgCount = contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media._ID),
+                null,
+                null,
+                null
+            )?.use { it.count } ?: return@withContext null
+            val vidCount = contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Video.Media._ID),
+                null,
+                null,
+                null
+            )?.use { it.count } ?: 0
+            imgCount + vidCount
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "simple_gallery_prefs"
         private const val KEY_DELETED_LOCAL_PATHS = "deleted_local_photo_paths"
+
+        const val SCOPE_NONE = "NONE"
+        const val SCOPE_PARTIAL = "PARTIAL"
+        const val SCOPE_FULL = "FULL"
+
+        fun getPermissionScope(context: Context): String {
+            return when {
+                hasFullMediaReadPermission(context) -> SCOPE_FULL
+                hasMediaReadPermission(context) -> SCOPE_PARTIAL
+                else -> SCOPE_NONE
+            }
+        }
+
+        fun getMediaStoreVersion(context: Context): String? {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching { MediaStore.getVersion(context) }.getOrNull()
+            } else {
+                null
+            }
+        }
+
+        fun getMediaStoreGeneration(context: Context): Long {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL)
+                }.getOrDefault(-1L)
+            } else {
+                -1L
+            }
+        }
 
         fun hasFullMediaReadPermission(context: Context): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

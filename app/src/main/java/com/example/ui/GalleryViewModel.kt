@@ -17,7 +17,9 @@ import com.example.data.CreativeProjectEntity
 import com.example.data.CreativeProjectStatuses
 import com.example.data.CreativeProjectTypes
 import com.example.data.CropAspectRatio
+import com.example.data.GalleryCoordinator
 import com.example.data.GalleryDatabase
+import com.example.data.GalleryDiagnostics
 import com.example.data.GalleryRepository
 import com.example.data.GridDensity
 import com.example.data.MemoryCollection
@@ -76,11 +78,13 @@ data class GalleryFilterState(
 
 class GalleryViewModel(
     private val repository: GalleryRepository,
-    context: Context
+    context: Context,
+    private val coordinator: GalleryCoordinator = GalleryCoordinator.getInstance(context.applicationContext)
 ) : ViewModel() {
 
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("simple_gallery_prefs", Context.MODE_PRIVATE)
+    private val viewModelCreatedNs = System.nanoTime()
 
     val aiOrganizerUiState: StateFlow<AiOrganizerUiState> = AiOrganizerStatusBus.uiState
     val aiRecentResults: StateFlow<List<AiPhotoAnalysisResult>> = AiOrganizerStatusBus.recentResults
@@ -410,130 +414,51 @@ class GalleryViewModel(
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    private var mediaStoreDebounceJob: Job? = null
-    private var isMediaObserverRegistered = false
-    private val mediaStoreObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            onChange(selfChange, null)
-        }
-
-        override fun onChange(selfChange: Boolean, uri: Uri?) {
-            mediaStoreDebounceJob?.cancel()
-            mediaStoreDebounceJob = viewModelScope.launch {
-                delay(450L)
-                syncDeviceGalleryAutomatically(silent = true)
-            }
-        }
-    }
-
-    private fun registerMediaStoreObserver(forceReRegister: Boolean = false) {
-        if (isMediaObserverRegistered && !forceReRegister) return
-        try {
-            if (isMediaObserverRegistered) {
-                runCatching { appContext.contentResolver.unregisterContentObserver(mediaStoreObserver) }
-                isMediaObserverRegistered = false
-            }
-            appContext.contentResolver.registerContentObserver(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                true,
-                mediaStoreObserver
-            )
-            appContext.contentResolver.registerContentObserver(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                true,
-                mediaStoreObserver
-            )
-            isMediaObserverRegistered = true
-        } catch (_: Exception) {
-        }
-    }
+    val isSyncingDeviceGallery: StateFlow<Boolean> = coordinator.isSyncing
 
     init {
         VaultSecurityManager.initializeAndMigrateIfNeeded(appContext)
         _hasCustomVaultPin.value = VaultSecurityManager.hasCustomPin(appContext)
-        registerMediaStoreObserver()
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                repository.ensureSeeded()
-                repository.syncDeviceMediaStorePhotos()
-                repository.runBackgroundPhotoIntelligence()
-                repository.runAutomaticFaceIndexing()
-            } catch (_: Throwable) {
-            }
-        }
-        // Automatically upgrade fallback descriptors when a verified SFace ONNX model finishes downloading on Wi-Fi
-        viewModelScope.launch(Dispatchers.IO) {
-            var hadFaceModel = false
-            com.example.ai.FreeModelManager.modelStates.collect { states ->
-                val sfaceReady = (states[com.example.face.FaceEmbeddingEngine.MODEL_SFACE_FP32] is com.example.ai.ModelInstallState.Ready) ||
-                    (states[com.example.face.FaceEmbeddingEngine.MODEL_SFACE_INT8] is com.example.ai.ModelInstallState.Ready)
-                if (sfaceReady && !hadFaceModel) {
-                    hadFaceModel = true
-                    repository.runAutomaticFaceIndexing()
+
+        // Measure time to first cached Room gallery emission (never blocks UI on MediaStore sync)
+        viewModelScope.launch {
+            allVisiblePhotos.collect { photos ->
+                if (photos.isNotEmpty()) {
+                    val elapsedMs = (System.nanoTime() - viewModelCreatedNs) / 1_000_000L
+                    GalleryDiagnostics.recordStartupCacheRead(elapsedMs, photos.size)
+                    return@collect
                 }
             }
         }
+
+        // Delegate seeding, checkpoint-based incremental sync, and idempotent AI/face indexing
+        // to the process-scoped coordinator so ViewModel recreation never repeats startup work.
+        coordinator.onAppStart()
     }
 
-    private var faceIndexJob: Job? = null
-    private var intelligenceIndexJob: Job? = null
-
     fun triggerBackgroundPhotoIntelligence() {
-        if (intelligenceIndexJob?.isActive == true) return
-        intelligenceIndexJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                repository.runBackgroundPhotoIntelligence()
-            } catch (_: Throwable) {
-            }
-        }
+        coordinator.triggerPhotoIntelligence()
     }
 
     fun triggerBackgroundFaceIndexing() {
-        if (faceIndexJob?.isActive == true) return
-        faceIndexJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                repository.runAutomaticFaceIndexing()
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private val _isSyncingDeviceGallery = MutableStateFlow(false)
-    val isSyncingDeviceGallery: StateFlow<Boolean> = _isSyncingDeviceGallery.asStateFlow()
-    private var syncJob: Job? = null
-    @Volatile
-    private var pendingSilentResync = false
-    @Volatile
-    private var pendingForceResync = false
-
-    override fun onCleared() {
-        super.onCleared()
-        try {
-            if (isMediaObserverRegistered) {
-                appContext.contentResolver.unregisterContentObserver(mediaStoreObserver)
-                isMediaObserverRegistered = false
-            }
-        } catch (_: Exception) {
-        }
+        coordinator.triggerFaceIndexing()
     }
 
     /**
      * Called when runtime media permission transitions to granted.
-     * Ensures the MediaStore ContentObserver is registered and triggers an immediate forced rescan.
+     * Re-registers the MediaStore ContentObserver and triggers a full sync for the new scope.
      */
     fun onMediaPermissionGranted() {
-        registerMediaStoreObserver(forceReRegister = true)
-        syncDeviceGalleryAutomatically(silent = true, forceRescan = true)
+        coordinator.onMediaPermissionGranted()
     }
 
     /**
-     * Coalesced automatic MediaStore sync.
-     * Never silently drops rapid changes (such as a camera shot or download right after resume);
-     * instead, queues a trailing follow-up pass when a sync is already in flight.
+     * Coalesced MediaStore sync delegated to [GalleryCoordinator].
+     * When `silent = true` and `forceRescan = false`, uses persistent version/generation
+     * checkpoints and returns immediately (~1ms) if nothing on the device changed.
      */
     fun syncDeviceGalleryAutomatically(silent: Boolean = true, forceRescan: Boolean = !silent) {
         if (!silent) {
-            _isSyncingDeviceGallery.value = true
             _filterState.update {
                 it.copy(
                     selectedTag = "All",
@@ -542,54 +467,24 @@ class GalleryViewModel(
                 )
             }
         }
-
-        if (syncJob?.isActive == true) {
-            pendingSilentResync = true
-            if (forceRescan) pendingForceResync = true
-            return
-        }
-
-        syncJob = viewModelScope.launch {
-            var currentSilent = silent
-            var currentForce = forceRescan
-            try {
-                while (true) {
-                    val startMs = System.currentTimeMillis()
-                    val added = repository.syncDeviceMediaStorePhotos(forceRescan = currentForce)
-                    if (!currentSilent) {
-                        val elapsedMs = System.currentTimeMillis() - startMs
-                        if (elapsedMs < 400L) {
-                            delay(400L - elapsedMs)
-                        }
-                        if (added > 0) {
-                            postMessage("Synced $added photo${if (added > 1) "s" else ""} from device storage")
-                        } else {
-                            val currentTotal = allVisiblePhotos.value.size
-                            if (currentTotal > 0) {
-                                postMessage("Gallery is up to date ($currentTotal photos)")
-                            } else {
-                                postMessage("No photos found — allow photo access in system settings")
-                            }
-                        }
-                    }
+        coordinator.requestSync(
+            silent = silent,
+            forceRescan = forceRescan,
+            onResult = if (!silent) {
+                { added ->
                     if (added > 0) {
-                        triggerBackgroundPhotoIntelligence()
-                        triggerBackgroundFaceIndexing()
-                    }
-                    if (pendingSilentResync) {
-                        pendingSilentResync = false
-                        currentForce = pendingForceResync
-                        pendingForceResync = false
-                        currentSilent = true
-                        delay(250L)
+                        postMessage("Synced $added photo${if (added > 1) "s" else ""} from device storage")
                     } else {
-                        break
+                        val currentTotal = allVisiblePhotos.value.size
+                        if (currentTotal > 0) {
+                            postMessage("Gallery is up to date ($currentTotal photos)")
+                        } else {
+                            postMessage("No photos found — allow photo access in system settings")
+                        }
                     }
                 }
-            } finally {
-                _isSyncingDeviceGallery.value = false
-            }
-        }
+            } else null
+        )
     }
 
     fun selectTab(tab: GalleryTab) {
@@ -2027,9 +1922,8 @@ class GalleryViewModel(
     class Factory(private val context: Context) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val db = GalleryDatabase.getInstance(context.applicationContext)
-            val repo = GalleryRepository(context.applicationContext, db.photoDao())
-            return GalleryViewModel(repo, context.applicationContext) as T
+            val coordinator = GalleryCoordinator.getInstance(context.applicationContext)
+            return GalleryViewModel(coordinator.repository, context.applicationContext, coordinator) as T
         }
     }
 }

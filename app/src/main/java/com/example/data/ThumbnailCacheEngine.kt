@@ -213,7 +213,10 @@ fun PrefetchGridThumbnails(
                     targetKeys.add(key)
 
                     // Skip enqueuing if already hot in Coil's memory cache
-                    if (memoryCache?.get(coil.memory.MemoryCache.Key(key)) != null) continue
+                    if (memoryCache?.get(coil.memory.MemoryCache.Key(key)) != null) {
+                        GalleryDiagnostics.recordThumbnailMemoryHit()
+                        continue
+                    }
                     if (!activeDisposables.containsKey(key)) {
                         val request = PhotoImageProcessor.buildThumbnailRequest(
                             context = context,

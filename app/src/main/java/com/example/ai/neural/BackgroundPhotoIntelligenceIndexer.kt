@@ -57,27 +57,33 @@ class BackgroundPhotoIntelligenceIndexer(
     suspend fun indexPendingPhotos(): Int = withContext(Dispatchers.Default) {
         if (!mutex.tryLock()) return@withContext 0
         try {
-            photoDao.pruneOrphanedPhotoIntelligence()
-
-            val photos = photoDao.getVisiblePhotosOnce()
-                .filter { !it.isVideo && !it.mimeType.startsWith("video/", ignoreCase = true) }
-
-            if (photos.isEmpty()) {
+            val photoMeta = photoDao.getNonVideoVisibleMetaOnce()
+            if (photoMeta.isEmpty()) {
                 _status.value = PhotoIntelligenceStatus()
                 return@withContext 0
             }
 
-            val existing = photoDao.getAllPhotoIntelligenceOnce().associateBy { it.photoId }
-            val pending = photos.filter { photo ->
-                val rec = existing[photo.id]
-                rec == null || rec.modelId != NeuralIntelligenceCore.CORE_DESCRIPTOR_MODEL_ID
+            val existingMeta = photoDao.getPhotoIntelligenceMetaOnce().associateBy { it.photoId }
+            val pendingIds = photoMeta.asSequence()
+                .filter { meta ->
+                    val rec = existingMeta[meta.id]
+                    rec == null ||
+                        rec.modelId != NeuralIntelligenceCore.CORE_DESCRIPTOR_MODEL_ID ||
+                        rec.dateTaken != meta.dateTaken
+                }
+                .map { it.id }
+                .toList()
+
+            // Prune orphans only if there are extra metadata rows
+            if (existingMeta.size > photoMeta.size) {
+                photoDao.pruneOrphanedPhotoIntelligence()
             }
 
-            if (pending.isEmpty()) {
+            if (pendingIds.isEmpty()) {
                 _status.value = PhotoIntelligenceStatus(
                     isScanning = false,
-                    processedCount = photos.size,
-                    totalCount = photos.size
+                    processedCount = photoMeta.size,
+                    totalCount = photoMeta.size
                 )
                 return@withContext 0
             }
@@ -86,10 +92,15 @@ class BackgroundPhotoIntelligenceIndexer(
                 return@withContext 0
             }
 
+            val pendingPhotos = ArrayList<com.example.data.PhotoEntity>(pendingIds.size)
+            pendingIds.chunked(400).forEach { chunk ->
+                pendingPhotos.addAll(photoDao.getPhotosByIds(chunk))
+            }
+
             _status.value = PhotoIntelligenceStatus(
                 isScanning = true,
                 processedCount = 0,
-                totalCount = pending.size
+                totalCount = pendingPhotos.size
             )
 
             var processed = 0
@@ -97,7 +108,7 @@ class BackgroundPhotoIntelligenceIndexer(
             val batch = ArrayList<PhotoIntelligenceEntity>(16)
 
             try {
-                for (photo in pending) {
+                for (photo in pendingPhotos) {
                     currentCoroutineContext().ensureActive()
 
                     if (ScrollPriorityCoordinator.shouldPauseBackgroundWork()) {
@@ -133,7 +144,7 @@ class BackgroundPhotoIntelligenceIndexer(
                     _status.value = PhotoIntelligenceStatus(
                         isScanning = true,
                         processedCount = processed,
-                        totalCount = pending.size
+                        totalCount = pendingPhotos.size
                     )
 
                     delay(if (DeviceCapabilityProfiler.profile(appContext).isLowRamDevice) 50L else 12L)
@@ -146,8 +157,9 @@ class BackgroundPhotoIntelligenceIndexer(
                 _status.value = PhotoIntelligenceStatus(
                     isScanning = false,
                     processedCount = processed,
-                    totalCount = pending.size
+                    totalCount = pendingPhotos.size
                 )
+                com.example.data.GalleryDiagnostics.recordAiJobRun(pendingPhotos.size, newlyIndexed)
             }
 
             newlyIndexed

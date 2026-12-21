@@ -195,37 +195,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Hardware-accelerated Coil ImageLoader: Android 10+ MediaStore.loadThumbnail,
-        // balanced 25% memory cache (no duplicate second LRU cache), 200MB disk cache,
-        // CPU-core-aware bounded decoders so scrolling never starves UI/render threads.
-        val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
-        val decodeDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(cpuCores.coerceIn(2, 4))
-        val fetchDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(cpuCores.coerceIn(3, 5))
-        val imageLoader = ImageLoader.Builder(this)
-            .components {
-                add(com.example.data.MediaStoreThumbnailFetcher.Factory(this@MainActivity))
-            }
-            .memoryCache {
-                MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
-                    .strongReferencesEnabled(true)
-                    .weakReferencesEnabled(true)
-                    .build()
-            }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(200L * 1024 * 1024)
-                    .build()
-            }
-            .fetcherDispatcher(fetchDispatcher)
-            .decoderDispatcher(decodeDispatcher)
-            .allowHardware(true)
-            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-            .respectCacheHeaders(false)
-            .crossfade(false)
-            .build()
-        Coil.setImageLoader(imageLoader)
+        // Use process-scoped singleton Coil ImageLoader so Activity recreation (rotation,
+        // theme switch, configuration change) preserves hot in-memory and persistent disk caches.
+        com.example.data.GalleryImageLoaderProvider.getOrCreate(applicationContext)
 
         // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase operations
         configureAppCheck(this, intent)
